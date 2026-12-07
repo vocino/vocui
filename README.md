@@ -88,41 +88,9 @@ else, the wiki is the single source.
 
 Principles first, on purpose. The core scaffolding is in place (loader,
 settings store, palette, sounds, chat, slash, and the headless test
-harness). Modules so far:
-- **Bars** (`modules/bars/`): action-bar and cooldown-manager
-  customization: cooldown buff bars that grow from the center
-  instead of left to right, and food, drink, and potion macros that
-  track the best in bags. Its own page under Settings >
-  AddOns > VocUI and `/vui bars` subcommands.
-- **Gear** (`modules/gear/`): equips bag upgrades out of combat by
-  item level, with its own page under Settings > AddOns > VocUI and
-  `/vui gear` subcommands. Item level is the whole judgment; Forever
-  has no stat weights to configure.
-  Bag contents come from Syndicator when it is present and settled
-  (else Blizzard's own bag walk), and item values from Auctionator
-  with a vendor fallback, and its upgrade verdicts badge Baganator's
-  bags; all three are guests, never requirements.
-- **XP** (`modules/xp/`): XP per hour and time to level on its own
-  bar, with rested reach and ready-to-turn-in quest XP overlaid, and
-  reputation with Rep/hr at max level. While leveling, the tooltip
-  carries a bonuses section: verified XP effects show active with time
-  left and missing dimmed, with a food-in-bags hint. Its own page
-  under Settings > AddOns > VocUI and `/vui xp` subcommands.
-- **Vendor** (`modules/vendor/`): sells poor-quality junk and repairs
-  gear automatically at the merchant, guild funds first, audit mode
-  instead of acting, a deduped Vendor line in item tooltips, and a junk
-  coin in Baganator's bags. It
-  sells junk, asks about surplus consumables, and repairs;
-  no gear selling, no disenchanting, no button. Its own page under Settings > AddOns >
-  VocUI and `/vui vendor` subcommands.
-- **Map** (`modules/map/`): one blue button on the minimap for the
-  regular actions: left-click opens Settings > AddOns > VocUI,
-  right-click refreshes the bars macros, and its own page carries the
-  position slider plus Refresh and Survey buttons with
-  `/vui map` subcommands.
-- **Chat** (`modules/chat/`): rewrites outgoing chat in a dwarven or
-  troll dialect before it sends, with its own page under Settings >
-  AddOns > VocUI and `/vui chat` subcommands.
+harness). No modules ship right now: the suite was stripped back to
+the scaffold, and each new module lands per "Adding a module" with
+its Status entry here.
 
 From here the package grows the way it was designed to: a module at
 a time, added while playing, each

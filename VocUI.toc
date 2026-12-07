@@ -6,7 +6,6 @@
 ## Category: Interface
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## SavedVariables: VocUIDB
-## OptionalDeps: Syndicator, Auctionator, Baganator
 ## AddonCompartmentFunc: VocUI_CompartmentClick
 ## AddonCompartmentFuncOnEnter: VocUI_CompartmentEnter
 ## AddonCompartmentFuncOnLeave: VocUI_CompartmentLeave
@@ -16,44 +15,8 @@
 core/Palette.lua
 core/Chat.lua
 core/Sounds.lua
-core/Combat.lua
 core/Config.lua
-core/Inventory.lua
-core/Consumables.lua
-core/Guests.lua
-core/Prices.lua
 core/Modules.lua
 core/Settings.lua
 core/Slash.lua
 core/Main.lua
-modules/chat/Chat.lua
-modules/chat/Dialect.lua
-modules/chat/Dictionaries.lua
-modules/chat/Panel.lua
-modules/bars/Bars.lua
-modules/bars/Consumables.lua
-modules/bars/Grow.lua
-modules/bars/Icons.lua
-modules/bars/Panel.lua
-modules/gear/Gear.lua
-modules/gear/Evaluate.lua
-modules/gear/Panel.lua
-modules/gear/Scan.lua
-modules/gear/Sheet.lua
-modules/gear/Plugins.lua
-modules/map/Map.lua
-modules/map/Panel.lua
-modules/xp/XP.lua
-modules/xp/Bar.lua
-modules/xp/Bonuses.lua
-modules/xp/Modes.lua
-modules/xp/Panel.lua
-modules/xp/Rate.lua
-modules/xp/Rep.lua
-modules/vendor/Vendor.lua
-modules/vendor/Panel.lua
-modules/vendor/Repair.lua
-modules/vendor/Sell.lua
-modules/vendor/Surplus.lua
-modules/vendor/Tooltip.lua
-modules/vendor/Plugins.lua
