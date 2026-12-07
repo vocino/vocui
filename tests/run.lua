@@ -532,7 +532,10 @@ do
     end,
   })
   ns.settings.Init()
-  check("unavailable modules get no page", #subcats == 1 and subcats[1].name == "here" and #builtPages == 1)
+  check(
+    "unavailable modules get no page",
+    #subcats == 6 and subcats[1].name == "here" and #builtPages == 1 and builtPages[1] == subcats[1]
+  )
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
 
@@ -672,6 +675,98 @@ do
   ns.db = { demo = { enabled = "yes", label = "x", extra = 1 } }
   local live = ns.config.Section("demo", { enabled = true, label = "x" })
   check("wrong-typed keys reset to defaults", live.enabled == true and live.label == "x" and live.extra == 1)
+end
+-- Settings.lua: future-area sections frame the native subgroups
+do
+  local pages = {}
+  _G.Settings = {
+    RegisterVerticalLayoutCategory = function(n)
+      return {
+        name = n,
+        GetID = function()
+          return 7
+        end,
+      }
+    end,
+    RegisterAddOnCategory = function() end,
+    RegisterVerticalLayoutSubcategory = function(cat, name)
+      local page = { name = name, parent = cat }
+      pages[#pages + 1] = page
+      return page
+    end,
+  }
+  local notes = {}
+  _G.SettingsPanel = {
+    GetLayout = function(_, page)
+      return {
+        AddInitializer = function(_, init)
+          notes[page] = notes[page] or {}
+          notes[page][#notes[page] + 1] = init
+        end,
+      }
+    end,
+  }
+  _G.CreateSettingsListSectionHeaderInitializer = function(text)
+    return text
+  end
+  local ns = loadCore()
+  ns.db = {}
+  check("section pages read nil before init", ns.settings.SectionPage("Interface") == nil)
+  ns.settings.Init()
+  check("five future-area sections", #pages == 5)
+  local names = {}
+  for _, p in ipairs(pages) do
+    names[#names + 1] = p.name
+  end
+  check(
+    "sections mirror the native subgroups",
+    table.concat(names, "|") == "Interface|Action Bars|Combat|Social|Nameplates"
+  )
+  local first = ns.settings.SectionPage("Interface")
+  check("section pages are retrievable", first ~= nil and notes[first][1] == "Chrome, panels, and readout placement")
+  check(
+    "blank sections hold the future",
+    notes[first][2] == "Nothing here yet: this page holds the area's future options"
+  )
+  check("unknown sections read nil", ns.settings.SectionPage("Bogus") == nil and ns.settings.SectionPage(nil) == nil)
+  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
+end
+
+-- Settings.lua: sections need the subcategory API, silence without it
+do
+  local headers = {}
+  _G.Settings = {
+    RegisterVerticalLayoutCategory = function(n)
+      return {
+        name = n,
+        GetID = function()
+          return 7
+        end,
+      }
+    end,
+    RegisterAddOnCategory = function() end,
+  }
+  _G.SettingsPanel = {
+    GetLayout = function()
+      return {
+        AddInitializer = function(_, init)
+          headers[#headers + 1] = init
+        end,
+      }
+    end,
+  }
+  _G.CreateSettingsListSectionHeaderInitializer = function(text)
+    return text
+  end
+  local ns = loadCore()
+  ns.db = {}
+  ns.settings.Init()
+  check("sections skip without the subcategory API", ns.settings.SectionPage("Combat") == nil)
+  check(
+    "empty note survives the sections",
+    headers[1] == "No modules installed yet: modules add their own sections here"
+  )
+  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
 
 print(string.format("%d passed, %d failed", pass, fail))

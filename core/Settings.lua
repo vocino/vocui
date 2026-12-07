@@ -37,6 +37,43 @@ local function note(text)
   settings.AddNote(category, text)
 end
 
+-- Future areas, framed on the native Gameplay subgroups: fixed blank
+-- pages where upcoming quality-of-life options land. A page holds its
+-- purpose line plus the empty line until its first options arrive.
+settings.SECTIONS = {
+  { name = "Interface", job = "Chrome, panels, and readout placement" },
+  { name = "Action Bars", job = "Bars, buttons, and cooldown views" },
+  { name = "Combat", job = "Fighting rules: what acts, what waits, what reports" },
+  { name = "Social", job = "Chat, guild, and group manners" },
+  { name = "Nameplates", job = "Nameplate readout and clutter" },
+}
+local sectionPages = {}
+
+-- One subcategory page under the parent, or nil when the client cannot
+-- build one. Never errors; a missing API is never the package breaking.
+local function subcategory(title)
+  if type(Settings) ~= "table" then
+    return nil
+  end
+  if type(Settings.RegisterVerticalLayoutSubcategory) ~= "function" then
+    return nil
+  end
+  local ok, page = pcall(Settings.RegisterVerticalLayoutSubcategory, category, title)
+  if ok and type(page) == "table" then
+    return page
+  end
+  return nil
+end
+
+-- A future area page for a module to build on: the page for the named
+-- section once Init has built it, nil before that or for unknown names.
+function settings.SectionPage(name)
+  if type(name) ~= "string" then
+    return nil
+  end
+  return sectionPages[name]
+end
+
 -- A dropdown's options function from declarative choices data
 -- ({{ value, label, tooltip }}), so modules declare data and the core
 -- owns the one container builder (Principles #11).
@@ -282,13 +319,7 @@ end
 -- the subcategory API is missing the module builds on the parent page
 -- instead, so the panel is never broken.
 local function modulePage(mod)
-  if type(Settings.RegisterVerticalLayoutSubcategory) == "function" then
-    local ok, page = pcall(Settings.RegisterVerticalLayoutSubcategory, category, mod.title or mod.name)
-    if ok and type(page) == "table" then
-      return page
-    end
-  end
-  return category
+  return subcategory(mod.title or mod.name) or category
 end
 
 local function allModules()
@@ -322,6 +353,14 @@ function settings.Init()
       else
         ns.say(mod.name .. " settings failed to load: " .. tostring(err))
       end
+    end
+  end
+  for _, section in ipairs(settings.SECTIONS) do
+    local page = subcategory(section.name)
+    if page ~= nil then
+      sectionPages[section.name] = page
+      settings.AddNote(page, section.job)
+      settings.AddNote(page, "Nothing here yet: this page holds the area's future options")
     end
   end
   if built == 0 then
