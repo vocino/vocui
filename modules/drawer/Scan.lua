@@ -6,8 +6,8 @@ drawer.Scan = scan
 -- The refresh engine: finds drawer macros, parses them, wires the
 -- click handlers, and rewrites the /click line. Everything mutating
 -- runs outside combat; in combat the work waits for PLAYER_REGEN_ENABLED.
--- Events mirror the addon's needs: macro roster changes always, bag and
--- spell changes only while frequent updates stay on.
+-- Events mirror the addon's needs: macro roster changes always; bag
+-- and spell changes stay off, because frequent updates are baked off.
 
 scan.CONSTANT_EVENTS = {
   "ACTIVE_TALENT_GROUP_CHANGED",
@@ -16,11 +16,8 @@ scan.CONSTANT_EVENTS = {
   "NEW_MOUNT_ADDED",
   "SKILL_LINES_CHANGED",
 }
-scan.LAZY_EVENTS = {
-  "SPELLS_CHANGED",
-  "BAG_UPDATE_DELAYED",
-  "TRAIT_CONFIG_UPDATED",
-}
+-- Bag and spell changes stay off: frequent updates are baked off,
+-- so there are no lazy events to register.
 
 -- Spell IDs whose /cast name collides with another spell: the handler
 -- must address them by ID, trading away close-after-click in combat.
@@ -130,20 +127,21 @@ function drawer.ItemCount(action)
   return nil
 end
 
+-- Baked product behavior, not options: unusable stays visible
+-- (dimmed), consumables always show, the drawer closes after a click,
+-- and buttons grid four across.
 local function parseOpts()
-  local state = drawer.opts()
   return {
     checkUsability = true,
-    hideUnusable = state.hideUnusable,
-    alwaysShowConsumables = not state.updateFrequently,
+    hideUnusable = false,
+    alwaysShowConsumables = true,
   }
 end
 
 local function wireOpts()
-  local state = drawer.opts()
   return {
-    closeAfterClick = state.closeAfterClick,
-    singleRow = state.singleRow,
+    closeAfterClick = true,
+    singleRow = false,
   }
 end
 
@@ -216,19 +214,6 @@ function scan.survey()
   return lines
 end
 
-local function enableLazy(enabled)
-  if not frame then
-    return
-  end
-  for _, event in ipairs(scan.LAZY_EVENTS) do
-    if enabled then
-      frame:RegisterEvent(event)
-    else
-      frame:UnregisterEvent(event)
-    end
-  end
-end
-
 requestUpdate = function(delay)
   if not frame then
     return
@@ -299,7 +284,6 @@ function scan.setEnabled(on)
     for _, event in ipairs(scan.CONSTANT_EVENTS) do
       frame:RegisterEvent(event)
     end
-    enableLazy(drawer.opts().updateFrequently)
     scan.refresh()
   else
     frame:UnregisterEvent("PLAYER_ENTERING_WORLD")
@@ -308,7 +292,6 @@ function scan.setEnabled(on)
     for _, event in ipairs(scan.CONSTANT_EVENTS) do
       frame:UnregisterEvent(event)
     end
-    enableLazy(false)
     scan.deferred = nil
     drawer.Flyout.release()
     drawer.Flyout.close()
@@ -316,7 +299,6 @@ function scan.setEnabled(on)
 end
 
 function scan.applyOptions()
-  enableLazy(drawer.opts().updateFrequently)
   requestUpdate(0)
 end
 

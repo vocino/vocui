@@ -99,9 +99,10 @@ choice trades cohesion for a module's convenience, cohesion wins.
 The full contract is in `wiki/Principles.md`, "The module contract". The shape:
 
 - Folder `modules/<job>/`; the descriptor file loads first.
-- Descriptor: id (folder name), title, job in one sentence, default
-  on or off, validity predicate, init function. The core loads modules
-  from descriptors only.
+- Descriptor: id (folder name), title, toggle label, job in one
+  sentence, default on or off, section page, validity predicate,
+  init function, plus `opts`, `defaults`, and `RowChanged` wiring for
+  the master toggle. The core loads modules from descriptors only.
 - State only under `VocUIDB.modules.<id>`. No other module's state,
   no state anywhere else.
 - No module calls another module. Shared needs go through core
@@ -117,17 +118,16 @@ The full contract is in `wiki/Principles.md`, "The module contract". The shape:
 
 - The core registers the single parent category `VocUI` once, in
   `core/Settings.lua`, with `Settings.RegisterVerticalLayoutCategory`.
-- Each module gets one page straight under that parent, named for the
-  module, via the core settings service. A module never registers a
-  top-level category. No areas, no nesting: the tree stays one level
-  deep.
-- A module with no options still gets a page: its toggle and one line
-  saying what it does.
-- Options are declarative rows on the module's own page; changing one
-  applies live through the core store. A module with several option
-  groups hangs headers between the groups on its one page; Auto
-  Consumables sets the shape (explainer notes, then one header per
-  macro).
+- Modules gather on themed section pages beneath it (VocUI >
+  Action Bars): one page per descriptor section, one master toggle
+  per module on its page. A module never registers a top-level
+  category. No areas, no nesting: the tree stays two levels deep.
+- The toggle is the whole interface: the descriptor names its label
+  (`toggle`), its job line, and its section; behavior stays baked in
+  as opinionated defaults. Flipping the toggle applies live through
+  the core store.
+- A module with no section gets its own page named for it, so the
+  tree never drops a module that forgot its section.
 
 ## Adding a module
 
@@ -143,9 +143,11 @@ step does not fit the module, extend this list in the same commit.
    not exist yet, extract it and migrate the older module to it.
 2. Add the module's files to `VocUI.toc`, after the core block, in
    alphabetical order by folder, descriptor first within the folder.
-3. Give the module its settings page through the core settings
-   service (see Settings tree). Declare its options as data,
-   conforming to the settings standard (wiki/Craft.md, "Settings
+3. Give the module its master toggle through the core settings
+   service (see Settings tree): name the descriptor's `toggle`
+   label, `job` line, and `section`, and wire `opts`, `defaults`,
+   and `RowChanged` on the descriptor. Keep behavior baked in;
+   conform to the settings standard (wiki/Craft.md, "Settings
    panels") from landing.
 4. Keep its state under `VocUIDB.modules.<job>` and nowhere else.
 5. Add headless tests for its logic in `tests/`; run

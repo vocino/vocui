@@ -217,7 +217,8 @@ local function buildSecure()
     local button = CreateFrame("Button", nil, container, "SecureActionButtonTemplate")
     button:SetSize(flyout.BUTTON_SIZE, flyout.BUTTON_SIZE)
     button:SetScript("PostClick", function()
-      if drawer.opts().closeAfterClick and not combat() then
+      -- Baked in: the drawer always closes after a click.
+      if not combat() then
         root:Hide()
       end
     end)
@@ -353,7 +354,8 @@ function flyout.show(actions)
   if #actions == 0 or not buildSecure() then
     return
   end
-  local singleRow = drawer.opts().singleRow
+  -- Baked in: buttons grid four across, never one row.
+  local singleRow = false
   local gap = 2
   local size = flyout.BUTTON_SIZE
   local h, v = 0, 0

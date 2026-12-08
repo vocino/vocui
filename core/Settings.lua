@@ -3,18 +3,20 @@ local settings = {}
 ns.settings = settings
 
 -- The one native Settings category for the whole package (Settings >
--- AddOns > VocUI). Each module with a BuildPanel gets its own page
--- straight under it, named for the module (wiki/Principles.md #24);
--- the core only owns the parent category and the closing note. No
--- areas, no nesting: with two modules the tree stays one level deep.
+-- AddOns > VocUI). Modules gather on themed section pages beneath it
+-- (VocUI > Action Bars): one page per descriptor section, one master
+-- toggle per module on its page (wiki/Principles.md #24). The core
+-- owns the parent category, the section pages, and the closing note;
+-- modules own their toggle label, their job line, and their
+-- RowChanged. No areas, no nesting: the tree stays two levels deep.
 -- Free-text options, if a module ever has them, stay on the slash
 -- line, and the panel says so.
 local category
 
 -- A section header is the one plain-text element the vertical layout
--- offers. Guarded: the panel is complete without it. Modules call this
--- on their own page so a page leads with what the module does; header
--- rows in a module's OPTIONS table come through here too.
+-- offers. Guarded: the panel is complete without it. The core calls
+-- this on each section page so a page leads with what each module
+-- does.
 function settings.AddNote(page, text)
   if type(page) ~= "table" then
     return
@@ -163,15 +165,16 @@ local function buildInitializer(page, setting, row)
 end
 
 -- Declarative option rows, rendered through the native Settings
--- controls (Principles #1: settings are data, never hand-built frames
--- per option). A module hands its OPTIONS table; the core registers
--- each row, wires the value-changed callback so a change applies at
--- once with no reload, and gates child rows on the enable toggle
--- (disabled, never hidden). Header rows ({ kind = "header", label })
--- are plain section labels and register nothing. Button rows
--- ({ kind = "button", label, button, tooltip, action }) build
--- Blizzard's own button control and report the press through the
--- same change callback with the action. Returns how many
+-- controls (Principles #14: settings are data, never hand-built frames
+-- per option). The core registers each row, wires the value-changed
+-- callback so a change applies at once with no reload, and gates
+-- child rows on the enable toggle (disabled, never hidden). Today
+-- the only rows built are master toggles; the row kinds stay ready
+-- for a play-time adjustment that earns its place. Header rows
+-- ({ kind = "header", label }) are plain section labels and register
+-- nothing. Button rows ({ kind = "button", label, button, tooltip,
+-- action }) build Blizzard's own button control and report the press
+-- through the same change callback with the action. Returns how many
 -- control rows were built.
 function settings.BuildPage(page, tag, state, defaults, rows, isEnabled, onChange)
   if type(page) ~= "table" then
@@ -228,48 +231,68 @@ function settings.BuildPage(page, tag, state, defaults, rows, isEnabled, onChang
   return built
 end
 
--- A module's settings page through the same service every module
--- shares: guards, the job note plus one context line, rows from the
--- module's OPTIONS table, enable-gating, and the module's own
--- RowChanged callback. The tag derives from the descriptor name so
--- pages cannot collide. Modules keep their OPTIONS, their notes, and
--- their RowChanged; this owns only the shape.
-function settings.BuildModulePage(mod, page, extra)
-  if type(mod) ~= "table" or type(mod.descriptor) ~= "table" then
-    return 0
-  end
-  if mod.panelBuilt then
-    return 0
-  end
-  if type(Settings) ~= "table" then
-    return 0
-  end
-  if type(Settings.RegisterAddOnSetting) ~= "function" then
-    return 0
-  end
-  if type(ns.db) ~= "table" then
-    return 0
-  end
-  ns.settings.AddNote(page, mod.descriptor.job)
-  if type(extra) == "string" then
-    ns.settings.AddNote(page, extra)
-  end
-  local built = ns.settings.BuildPage(
-    page,
-    "VocUI_" .. tostring(mod.descriptor.name) .. "_",
-    mod.opts(),
-    mod.defaults,
-    mod.OPTIONS,
-    function()
-      return mod.opts().enabled
-    end,
-    function(key)
-      if type(mod.RowChanged) == "function" then
-        mod.RowChanged(key)
-      end
+-- The display label for a module's master toggle: the registry
+-- holds descriptors, so this reads the descriptor's own toggle
+-- ("Auto Consumables"), or a plain Enable fallback so a module that
+-- forgot its label still reads sensibly.
+local function toggleLabel(mod)
+  if type(mod) == "table" then
+    if type(mod.toggle) == "string" and mod.toggle ~= "" then
+      return mod.toggle
     end
-  )
-  mod.panelBuilt = true
+    if type(mod.title) == "string" and mod.title ~= "" then
+      return "Enable " .. mod.title:lower()
+    end
+  end
+  return "Enable module"
+end
+
+-- One module's master toggle on its section page: the job line plus
+-- one checkbox, applied live through the core store. The tag derives
+-- from the descriptor name so toggles cannot collide. Returns 1 when
+-- the toggle was built, else 0.
+local function buildModuleToggle(page, mod)
+  if type(mod) ~= "table" then
+    return 0
+  end
+  if type(mod.opts) ~= "function" or type(mod.defaults) ~= "table" then
+    return 0
+  end
+  local label = toggleLabel(mod)
+  ns.settings.AddNote(page, mod.job or label)
+  local state = mod.opts()
+  if type(state) ~= "table" then
+    return 0
+  end
+  return ns.settings.BuildPage(page, "VocUI_" .. tostring(mod.name) .. "_", state, mod.defaults, {
+    {
+      key = "enabled",
+      kind = "checkbox",
+      label = label,
+      tooltip = "Turn " .. label .. " off; macros and settings stay, the module just stops",
+    },
+  }, function()
+    return state.enabled
+  end, function(key)
+    if type(mod.RowChanged) == "function" then
+      mod.RowChanged(key)
+    end
+  end)
+end
+
+-- One section page: every wanted module's master toggle, in
+-- registration order. One broken module reports and the rest of the
+-- page still builds. Returns how many toggles were built.
+local function buildSection(page, mods)
+  local built = 0
+  for _, mod in ipairs(mods or {}) do
+    local ok, count = pcall(buildModuleToggle, page, mod)
+    if ok then
+      built = built + (count or 0)
+    else
+      ns.say((mod and mod.name or "module") .. " settings failed to load: " .. tostring(count))
+    end
+  end
   return built
 end
 
@@ -295,19 +318,37 @@ local function panelWanted(mod)
   return available and true or false
 end
 
--- A module's own page: a vertical-layout subcategory named for the
--- module, straight under VocUI. When the subcategory API is missing
--- the module builds on the parent category instead, so the panel is
--- never broken.
-local function pageFor(mod)
-  return subcategory(category, mod.title or mod.name) or category
-end
-
 local function allModules()
   if ns.modules and type(ns.modules.GetAll) == "function" then
     return ns.modules.GetAll()
   end
   return {}
+end
+
+-- Modules in registration order, grouped by section. A module
+-- with no section gets its own page named for it, so the tree
+-- never drops a module that forgot its section. Unavailable modules
+-- are filtered here, so a section with nothing available builds no
+-- page at all.
+local function sections()
+  local groups, order = {}, {}
+  for _, mod in ipairs(allModules()) do
+    if panelWanted(mod) then
+      local name = nil
+      if type(mod) == "table" and type(mod.section) == "string" then
+        name = mod.section
+      end
+      if type(name) ~= "string" or name == "" then
+        name = mod.title or mod.name
+      end
+      if groups[name] == nil then
+        groups[name] = {}
+        order[#order + 1] = name
+      end
+      groups[name][#groups[name] + 1] = mod
+    end
+  end
+  return order, groups
 end
 
 function settings.Init()
@@ -325,19 +366,15 @@ function settings.Init()
   end
   category = Settings.RegisterVerticalLayoutCategory("VocUI")
   Settings.RegisterAddOnCategory(category)
+  local order, groups = sections()
   local built = 0
-  for _, mod in ipairs(allModules()) do
-    if type(mod.BuildPanel) == "function" and panelWanted(mod) then
-      local ok, err = pcall(mod.BuildPanel, pageFor(mod))
-      if ok then
-        built = built + 1
-      else
-        ns.say(mod.name .. " settings failed to load: " .. tostring(err))
-      end
-    end
+  for _, name in ipairs(order) do
+    -- When the subcategory API is missing the section builds on the
+    -- parent category instead, so the panel is never broken.
+    built = built + buildSection(subcategory(category, name) or category, groups[name])
   end
   if built == 0 then
-    note("No modules installed yet: modules add their own pages here")
+    note("No modules installed yet: modules add their toggles here")
   else
     note("More on the slash line: /vui help")
   end

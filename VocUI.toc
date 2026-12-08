@@ -24,10 +24,8 @@ modules/consumables/Consumables.lua
 modules/consumables/Data.lua
 modules/consumables/Build.lua
 modules/consumables/Scan.lua
-modules/consumables/Panel.lua
 modules/drawer/Drawer.lua
 modules/drawer/Parse.lua
 modules/drawer/Flyout.lua
 modules/drawer/Scan.lua
 modules/drawer/Editor.lua
-modules/drawer/Panel.lua

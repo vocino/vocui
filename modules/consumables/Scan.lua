@@ -19,9 +19,7 @@ local warnedFull = {}
 local waitingForInfo = {}
 local firstAidRank = nil
 local firstAidKnown = false
-local tinkerSlot = nil
 local playerLevel = nil
-local playerClass = nil
 local megaWarned = false
 
 local function combat()
@@ -57,12 +55,6 @@ function Scan.version()
 end
 
 local function detectPlayer()
-  if type(UnitClass) == "function" then
-    local ok, _, class = pcall(UnitClass, "player")
-    if ok and type(class) == "string" then
-      playerClass = class
-    end
-  end
   if type(UnitLevel) == "function" then
     local ok, level = pcall(UnitLevel, "player")
     if ok and type(level) == "number" and level > 0 then
@@ -95,31 +87,6 @@ local function detectFirstAidRank()
             firstAidKnown = true
             return
           end
-        end
-      end
-    end
-  end
-end
-
-local function detectTinker(version)
-  tinkerSlot = nil
-  if version ~= "retail" then
-    return
-  end
-  if type(GetInventoryItemID) ~= "function" then
-    return
-  end
-  if type(C_Item) ~= "table" or type(C_Item.GetItemSpell) ~= "function" then
-    return
-  end
-  for _, slot in ipairs({ 1, 9, 18 }) do
-    local okItem, itemId = pcall(GetInventoryItemID, "player", slot)
-    if okItem and itemId then
-      local okSpell, spellName, spellId = pcall(C_Item.GetItemSpell, itemId)
-      if okSpell and type(spellName) == "string" then
-        if string.find(spellName, "Heartseeking", 1, true) or spellId == 452767 then
-          tinkerSlot = slot
-          return
         end
       end
     end
@@ -261,7 +228,7 @@ Scan.spellIcon = spellIcon
 Scan.itemName = itemName
 Scan.itemIcon = itemIcon
 
-function Scan.context(version, opts)
+function Scan.context(version)
   local counts = Scan.counts(allItemIds(version))
   local levels = Scan.itemLevels(allItemIds(version))
   local known = {}
@@ -271,12 +238,6 @@ function Scan.context(version, opts)
       if Scan.isKnown(id) then
         known[id] = true
       end
-    end
-  end
-  local knownTalents = {}
-  for talentId in pairs(Data.talents[version] or {}) do
-    if Scan.isKnown(talentId) then
-      knownTalents[talentId] = true
     end
   end
   local inInstance, instanceType = false, nil
@@ -307,10 +268,8 @@ function Scan.context(version, opts)
   end
   local ctx = {
     version = version,
-    opts = opts,
     counts = counts,
     known = known,
-    knownTalents = knownTalents,
     minLevel = levels,
     levelKnown = type(C_Item) == "table" and type(C_Item.GetItemInfo) == "function",
     playerLevel = playerLevel,
@@ -318,15 +277,12 @@ function Scan.context(version, opts)
     battleground = battleground,
     mapID = mapID,
     isRetail = version == "retail",
-    isWarlock = playerClass == "WARLOCK",
     faction = nil,
-    tinker = tinkerSlot,
     rapidRegenKnown = Scan.isKnown(Data.rapidRegen) == true,
     spellName = spellName,
     spellIcon = spellIcon,
     itemName = itemName,
     itemIcon = itemIcon,
-    baseCooldown = Scan.baseCooldown,
   }
   if type(UnitFactionGroup) == "function" then
     local ok, faction = pcall(UnitFactionGroup, "player")
@@ -337,49 +293,7 @@ function Scan.context(version, opts)
   if version == "retail" and inInstance and (instanceType == "pvp" or instanceType == "arena") then
     ctx.instancedPvP = true
   end
-  local firstStone = nil
-  for _, id in ipairs(Data.healthstones[version] or {}) do
-    if (ctx.counts[id] or 0) > 0 and Build.usable({ id = id }, ctx) then
-      firstStone = id
-      break
-    end
-  end
-  ctx.firstStone = firstStone
-  ctx.healthstoneCooldown = function()
-    if firstStone == nil then
-      return nil
-    end
-    if type(C_Item) ~= "table" or type(C_Item.GetItemSpell) ~= "function" then
-      return nil
-    end
-    local ok, _, spellId = pcall(C_Item.GetItemSpell, firstStone)
-    if not ok or type(spellId) ~= "number" then
-      return nil
-    end
-    if ctx.baseCooldown ~= nil then
-      return ctx.baseCooldown(spellId)
-    end
-    if type(GetSpellBaseCooldown) ~= "function" then
-      return nil
-    end
-    local okCd, ms = pcall(GetSpellBaseCooldown, spellId)
-    if okCd and type(ms) == "number" and ms > 0 then
-      return ms / 1000
-    end
-    return nil
-  end
   return ctx
-end
-
-function Scan.baseCooldown(spellId)
-  if type(GetSpellBaseCooldown) ~= "function" then
-    return nil
-  end
-  local ok, ms = pcall(GetSpellBaseCooldown, spellId)
-  if ok and type(ms) == "number" and ms > 0 then
-    return ms / 1000
-  end
-  return nil
 end
 
 local function say(text)
@@ -495,7 +409,7 @@ function Scan.refresh()
   end
   deferred = false
   local version = Scan.version()
-  local ctx = Scan.context(version, opts)
+  local ctx = Scan.context(version)
   local kinds =
     { potion = "AutoPotion", mana = "AutoManaPotion", food = "AutoFood", drink = "AutoDrink", bandage = "AutoBandage" }
   local icons = { potion = 134400, mana = 134400, food = 134400, drink = 134400, bandage = 134400 }
@@ -507,20 +421,7 @@ function Scan.refresh()
 end
 
 function Scan.applyOptions()
-  detectTinker(Scan.version())
   requestUpdate(0)
-end
-
--- A live context for read-only callers (show buttons): same inputs as
--- a rebuild, no writes. Returns nil when the module is off.
-function Scan.snapshot()
-  local opts = consumables.opts()
-  if not opts.enabled then
-    return nil
-  end
-  detectPlayer()
-  detectTinker(Scan.version())
-  return Scan.context(Scan.version(), opts)
 end
 
 function Scan.setEnabled(on)
@@ -567,7 +468,6 @@ function Scan.init()
   frame:SetScript("OnEvent", onEvent)
   detectPlayer()
   detectFirstAidRank()
-  detectTinker(Scan.version())
   Scan.setEnabled(consumables.opts().enabled)
 end
 
@@ -596,7 +496,6 @@ end
 onEvent = function(_, event, arg1)
   if event == "PLAYER_ENTERING_WORLD" then
     detectPlayer()
-    detectTinker(Scan.version())
     requestUpdate(0.5)
   elseif event == "PLAYER_REGEN_ENABLED" then
     if deferred then
@@ -614,7 +513,6 @@ onEvent = function(_, event, arg1)
   elseif event == "SKILL_LINES_CHANGED" then
     requestUpdate(0)
   elseif event == "PLAYER_EQUIPMENT_CHANGED" then
-    detectTinker(Scan.version())
     requestUpdate(0)
   elseif event == "ADDON_LOADED" then
     if arg1 == "MegaMacro" then

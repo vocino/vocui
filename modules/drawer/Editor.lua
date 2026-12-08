@@ -8,7 +8,7 @@ drawer.Editor = editor
 -- pet, mount, or macro onto the receptor to append its drawer line;
 -- drag preview icons to reorder; control-click one to take its icon
 -- for the macro. No Plumber art, no MacroToolkit support, no editor
--- checkboxes: the four drawer options live on the Action Bars page.
+-- checkboxes: the Drawers toggle lives on the Action Bars page.
 
 editor.ICON_SIZE = 32
 editor.ICON_GAP = 4

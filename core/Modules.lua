@@ -10,8 +10,11 @@ ns.modules = modules
 --               in the current situation stays hidden, never broken.
 --               Name it for the flavor (IsAvailableBank), with a
 --               comment giving the reason.
---   BuildPanel  optional Settings page builder; the core hands it the
---               module's own subcategory page under the package category.
+--   section     themed settings page the module's master toggle lives
+--               on ("Action Bars"); a module with no section gets its
+--               own page named for it.
+--   toggle      display label for the master toggle
+--               ("Auto Consumables").
 --   Slash       optional subcommand handler for "/vui <name> ...".
 -- Registering never errors: an invalid descriptor waits for InitAll
 -- and is reported there, so one broken module file can never break

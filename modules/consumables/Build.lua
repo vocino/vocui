@@ -6,12 +6,13 @@ local Data = consumables.Data
 
 -- Picking and printing: pure functions over an explicit context, so
 -- headless tests drive every branch. The context the scanner builds:
--- version, opts (the state table), counts ({[id] = bags}), known
--- ({[spellID] = true}), minLevel ({[id] = required level}),
--- firstAid (rank number or nil when unknown), battleground
--- (nil|"av"|"wsg"|"ab"|"pvp"), mapID, isRetail, faction, tinker
--- ("slot:N" or nil), plus lookup fns: spellName, itemIcon,
--- spellIcon, talentedCooldown, healthstoneCooldown.
+-- version, counts ({[id] = bags}), known ({[spellID] = true}),
+-- minLevel ({[id] = required level}), firstAid (rank number or nil
+-- when unknown), battleground (nil|"av"|"wsg"|"ab"|"pvp"), mapID,
+-- isRetail, faction, plus lookup fns: spellName, itemIcon, spellIcon.
+-- There are no behavior options left: Well Fed always wins for food,
+-- every known heal joins the potion order, rejuvenation and delight
+-- are always counted, withering and the Retail extras never are.
 
 local function countOf(ctx, id)
   return (ctx.counts and ctx.counts[id]) or 0
@@ -83,24 +84,14 @@ local function orderedUsables(list, ctx, filter)
   return out
 end
 
-local function witheringOff(ctx)
-  return not ctx.opts.witheringPotions
-end
-
-local function buffOff(ctx)
-  return not ctx.opts.includeBuffFood
-end
-
+-- Tags are presence markers (aid carries a rank number, buff and
+-- rejuv carry 1), so presence — not == true — is the test.
 local function hasTag(entry, key)
-  return tagsOf(entry)[key] == true
+  return tagsOf(entry)[key] ~= nil
 end
 
-local function rejuvOff(ctx)
-  return not ctx.opts.includeRejuvenationPotions
-end
-
--- Zone inserts for the Forever branch: a windstone on Zephras Isle, the
--- zone-locked pair in their four zones, draughts first in battlegrounds.
+-- Withering potion IDs, always excluded: strongest usable wins, and
+-- withering never is. IDs only; names resolve live in the client.
 local witheringIds = { 191369, 191370, 191371, 207039, 207040, 207041 }
 
 local function isWithering(id)
@@ -112,6 +103,8 @@ local function isWithering(id)
   return false
 end
 
+-- Zone inserts for the Forever branch: a windstone on Zephras Isle, the
+-- zone-locked pair in their four zones, draughts first in battlegrounds.
 local zoneMaps = { 1425, 1431, 1440, 1444 }
 
 local function inZoneMap(ctx)
@@ -128,17 +121,11 @@ end
 
 -- Ordered usable potion entries for the healing macro, strongest
 -- first, with the zone and battleground inserts ahead of the list.
+-- Withering potions never count: strongest usable wins, always.
 function Build.potions(ctx)
   local list = (ctx.version and Data.pots[ctx.version]) or {}
-  local reject = nil
-  if witheringOff(ctx) then
-    reject = isWithering
-  end
   local found = orderedUsables(list, ctx, function(entry)
-    if reject ~= nil and reject(entry.id) then
-      return false
-    end
-    return true
+    return not isWithering(entry.id)
   end)
   local extra = {}
   if ctx.version == "forever" then
@@ -166,45 +153,34 @@ function Build.potions(ctx)
   return out
 end
 
--- Cavedweller's Delight as its own step: usable entries in list order.
+-- Cavedweller's Delight as its own step: usable entries in list
+-- order, always counted.
 function Build.delight(ctx)
-  if not ctx.opts.cavedwellerDelight then
-    return {}
-  end
   local list = (ctx.version and Data.delight[ctx.version]) or {}
   return orderedUsables(list, ctx, nil)
 end
 
--- Spell option keys: spell_<id>, or the entry's own key for groups.
-function Build.spellKey(entry)
-  if entry.key ~= nil then
-    return entry.key
-  end
-  return "spell_" .. tostring(entry.id or 0)
-end
-
--- Healing spells the player knows and ticked on, in data order.
+-- Healing spells the player knows, in data order. Every known heal
+-- joins the order: no per-spell toggles.
 function Build.spells(ctx)
   local list = (ctx.version and Data.spells[ctx.version]) or {}
   local out = {}
   for _, entry in ipairs(list) do
-    if ctx.opts[Build.spellKey(entry)] ~= false then
-      local known = false
-      for _, id in ipairs(entry.ids or { entry.id }) do
-        if ctx.known ~= nil and ctx.known[id] then
-          known = true
-          break
-        end
+    local known = false
+    for _, id in ipairs(entry.ids or { entry.id }) do
+      if ctx.known ~= nil and ctx.known[id] then
+        known = true
+        break
       end
-      if known and ctx.spellName ~= nil then
-        out[#out + 1] = entry
-      end
+    end
+    if known and ctx.spellName ~= nil then
+      out[#out + 1] = entry
     end
   end
   return out
 end
 
--- Mana potions: first usable, rejuvenation-tagged unless included.
+-- Mana potions: first usable, rejuvenation-tagged always counted.
 function Build.mana(ctx)
   local list = (ctx.version and Data.mana[ctx.version]) or {}
   local extra = {}
@@ -224,33 +200,28 @@ function Build.mana(ctx)
   for _, entry in ipairs(list) do
     ordered[#ordered + 1] = entry
   end
-  return orderedUsables(ordered, ctx, function(entry)
-    if hasTag(entry, "rejuv") and rejuvOff(ctx) then
-      return false
-    end
-    return true
-  end)[1]
+  return orderedUsables(ordered, ctx, nil)[1]
 end
 
--- Food and drink: first usable in list order, buff food only when the
--- toggle is on.
+-- Food: Well Fed first, always. The first usable buff-tagged entry
+-- wins; otherwise the first usable in list order (conjured, then
+-- plain). No toggle: buff food is the product, not an option.
 function Build.food(ctx)
   local list = (ctx.version and Data.food[ctx.version]) or {}
-  return orderedUsables(list, ctx, function(entry)
-    if hasTag(entry, "buff") and buffOff(ctx) then
-      return false
-    end
-    return true
-  end)[1]
+  local buffed = orderedUsables(list, ctx, function(entry)
+    return hasTag(entry, "buff")
+  end)
+  if buffed[1] ~= nil then
+    return buffed[1]
+  end
+  return orderedUsables(list, ctx, nil)[1]
 end
 
+-- Drink: first usable in list order, buff drinks never counted.
 function Build.drink(ctx)
   local list = (ctx.version and Data.drink[ctx.version]) or {}
   return orderedUsables(list, ctx, function(entry)
-    if hasTag(entry, "buff") and buffOff(ctx) then
-      return false
-    end
-    return true
+    return not hasTag(entry, "buff")
   end)[1]
 end
 
@@ -292,32 +263,6 @@ function Build.bandages(ctx)
   return orderedUsables(ordered, ctx, nil)
 end
 
--- The cooldown a go-back reset waits on: the first spell's talented
--- cooldown, else a Healthstone's on-use spell. Other first entries
--- keep a plain reset=combat.
-function Build.talentedCooldown(spellId, ctx)
-  if type(spellId) ~= "number" then
-    return nil
-  end
-  local seconds = nil
-  if ctx.baseCooldown ~= nil then
-    seconds = ctx.baseCooldown(spellId)
-  end
-  if seconds == nil then
-    return nil
-  end
-  local talents = (ctx.version and Data.talents[ctx.version]) or {}
-  for talentId, talent in pairs(talents) do
-    if talent.spell == spellId and ctx.knownTalents ~= nil and ctx.knownTalents[talentId] then
-      seconds = seconds - (talent.seconds or 0)
-    end
-  end
-  if seconds <= 0 then
-    return nil
-  end
-  return seconds
-end
-
 local function spellName(ctx, id)
   if ctx.spellName ~= nil then
     local name = ctx.spellName(id)
@@ -328,10 +273,9 @@ local function spellName(ctx, id)
   return nil
 end
 
--- Full AutoPotion order as one sequence of entries: spells (known +
--- ticked, doubling the elixir), the injector slot, Healthstones
--- unless lowered, potions, delight, Healthstones last when lowered.
--- Each entry is {kind = "spell"|"slot"|"item", id, name?}.
+-- Full AutoPotion order as one sequence of entries: every known
+-- heal (doubling the elixir), Healthstones first, then potions, then
+-- delight. Each entry is {kind = "spell"|"item", id, name?}.
 function Build.spellName(ctx, entry)
   if entry.id ~= nil then
     return spellName(ctx, entry.id), entry.id
@@ -364,9 +308,6 @@ function Build.potionOrder(ctx)
       seq[#seq + 1] = { kind = "spell", id = id, name = name }
     end
   end
-  if ctx.opts.heartseekingInjector and ctx.version == "retail" and ctx.tinker ~= nil then
-    seq[#seq + 1] = { kind = "slot", slot = ctx.tinker }
-  end
   local stones = {}
   if ctx.version ~= nil then
     for _, id in ipairs(Data.healthstones[ctx.version] or {}) do
@@ -379,10 +320,8 @@ function Build.potionOrder(ctx)
       usableStones[#usableStones + 1] = id
     end
   end
-  if not ctx.opts.lowPriorityHealthstones then
-    for _, id in ipairs(usableStones) do
-      seq[#seq + 1] = { kind = "item", id = id }
-    end
+  for _, id in ipairs(usableStones) do
+    seq[#seq + 1] = { kind = "item", id = id }
   end
   for _, entry in ipairs(Build.potions(ctx)) do
     seq[#seq + 1] = { kind = "item", id = entry.id }
@@ -390,91 +329,13 @@ function Build.potionOrder(ctx)
   for _, entry in ipairs(Build.delight(ctx)) do
     seq[#seq + 1] = { kind = "item", id = entry.id }
   end
-  if ctx.opts.lowPriorityHealthstones then
-    for _, id in ipairs(usableStones) do
-      seq[#seq + 1] = { kind = "item", id = id }
-    end
-  end
   return seq
 end
 
-local function isHealthstoneId(ctx, id)
-  if ctx.version == nil then
-    return false
-  end
-  for _, hid in ipairs(Data.healthstones[ctx.version] or {}) do
-    if hid == id then
-      return true
-    end
-  end
-  return false
-end
-
--- Reset suffix from the first sequence entry: a talented spell
--- cooldown, else a Healthstone on-use spell. Plain reset=combat for
--- anything else, and when the go-back toggle is off.
-function Build.resetSuffix(seq, ctx)
-  if not ctx.opts.goBackToFirstHeal then
-    return ""
-  end
-  local first = seq[1]
-  if first == nil then
-    return ""
-  end
-  if first.kind == "spell" and type(first.id) == "number" then
-    local seconds = Build.talentedCooldown(first.id, ctx)
-    if seconds ~= nil then
-      return "/" .. tostring(math.floor(seconds))
-    end
-    return ""
-  end
-  if first.kind == "item" and isHealthstoneId(ctx, first.id) and ctx.healthstoneCooldown ~= nil then
-    local seconds = ctx.healthstoneCooldown()
-    if seconds ~= nil then
-      return "/" .. tostring(math.floor(seconds))
-    end
-  end
-  return ""
-end
-
--- Soulburn line for warlocks on Retail: leading /cast [combat],
--- dropped when the macro would overflow the 255-character limit.
-local function soulburnLine(ctx, usableStones)
-  if not ctx.opts.soulburn or ctx.version ~= "retail" then
-    return nil
-  end
-  if not ctx.isWarlock then
-    return nil
-  end
-  if not (ctx.known ~= nil and ctx.known[Data.soulburn]) then
-    return nil
-  end
-  if #usableStones == 0 then
-    return nil
-  end
-  local name = spellName(ctx, Data.soulburn) or "Soulburn"
-  return "/cast [combat] " .. name
-end
-
-local function usableHealthstones(ctx)
-  local stones = {}
-  if ctx.version ~= nil then
-    for _, id in ipairs(Data.healthstones[ctx.version] or {}) do
-      stones[#stones + 1] = id
-    end
-  end
-  local out = {}
-  for _, id in ipairs(stones) do
-    if (ctx.counts and (ctx.counts[id] or 0) > 0) and Build.usable({ id = id }, ctx) then
-      out[#out + 1] = id
-    end
-  end
-  return out
-end
-
--- "/castsequence [@player] reset=combat[/N] a, b, ..." from entries.
-local function castsequence(parts, reset)
-  return "/castsequence [@player] reset=combat" .. reset .. " " .. table.concat(parts, ", ")
+-- "/castsequence [@player] reset=combat a, b, ..." from entries.
+-- The reset is always plain combat: no go-back timer.
+local function castsequence(parts)
+  return "/castsequence [@player] reset=combat " .. table.concat(parts, ", ")
 end
 
 function Build.macroText(kind, ctx)
@@ -483,32 +344,15 @@ function Build.macroText(kind, ctx)
     if #seq == 0 then
       return "#showtooltip\n"
     end
-    local lines = { "#showtooltip" }
-    if ctx.opts.includeStopcasting then
-      lines[#lines + 1] = "/stopcasting"
-    end
-    local stones = usableHealthstones(ctx)
-    local soul = soulburnLine(ctx, stones)
-    if soul ~= nil then
-      lines[#lines + 1] = soul
-    end
     local parts = {}
     for _, entry in ipairs(seq) do
       if entry.kind == "spell" then
         parts[#parts + 1] = entry.name
-      elseif entry.kind == "slot" then
-        parts[#parts + 1] = "slot:" .. tostring(entry.slot)
       else
         parts[#parts + 1] = "item:" .. tostring(entry.id)
       end
     end
-    local body = castsequence(parts, Build.resetSuffix(seq, ctx))
-    local text = table.concat(lines, "\n") .. "\n" .. body
-    if #text > 255 and soul ~= nil then
-      lines[#lines] = nil
-      text = table.concat(lines, "\n") .. "\n" .. body
-    end
-    return text
+    return "#showtooltip\n" .. castsequence(parts)
   end
   if kind == "mana" then
     local item = Build.mana(ctx)
@@ -590,8 +434,6 @@ function Build.describe(kind, ctx)
     for _, entry in ipairs(Build.potionOrder(ctx)) do
       if entry.kind == "spell" then
         lines[#lines + 1] = { icon = iconForSpell(ctx, entry.id), text = entry.name }
-      elseif entry.kind == "slot" then
-        lines[#lines + 1] = { icon = nil, text = "tinker slot " .. tostring(entry.slot) }
       else
         local n = ctx.counts and ctx.counts[entry.id] or 0
         lines[#lines + 1] = { icon = iconForItem(ctx, entry.id), text = itemLabel(ctx, entry.id), count = n }

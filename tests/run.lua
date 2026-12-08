@@ -224,9 +224,9 @@ do
   check("GetAll returns a fresh list", a ~= b and #a == 5)
 end
 
--- Settings.lua: one native category; modules add their own pages
+-- Settings.lua: one native category; sections gather master toggles
 do
-  local categories, openedID, headers = {}, nil, {}
+  local categories, openedID, headers, pages, toggles = {}, nil, {}, {}, {}
   _G.Settings = {
     RegisterVerticalLayoutCategory = function(n)
       local cat = {
@@ -239,6 +239,22 @@ do
       return cat
     end,
     RegisterAddOnCategory = function() end,
+    RegisterVerticalLayoutSubcategory = function(parent, n)
+      local page = { name = n, parent = parent }
+      pages[#pages + 1] = page
+      return page
+    end,
+    RegisterAddOnSetting = function(page, variable, key, tbl, vtype, label, default)
+      local s = { page = page, key = key, vtype = vtype, label = label }
+      s.SetValueChangedCallback = function(_, fn)
+        s.callback = fn
+      end
+      return s
+    end,
+    CreateCheckbox = function(_, setting, tooltip)
+      toggles[#toggles + 1] = { label = setting.label, tip = tooltip }
+      return {}
+    end,
     OpenToCategory = function(id)
       openedID = id
     end,
@@ -258,22 +274,34 @@ do
 
   local ns = loadCore()
   ns.db = {}
-  local builtWith = {}
+  local function demoOpts(name)
+    return function()
+      return ns.config.Section("modules." .. name, { enabled = true })
+    end
+  end
   ns.modules.Register({
     name = "demo",
-    job = "x",
+    title = "Demo",
+    toggle = "Demo Toggle",
+    job = "demo job",
+    section = "Action Bars",
     init = function() end,
-    BuildPanel = function(cat)
-      builtWith[#builtWith + 1] = cat
-    end,
+    opts = demoOpts("demo"),
+    defaults = { enabled = true },
+    RowChanged = function() end,
   })
   ns.modules.Register({
     name = "oops",
-    job = "x",
+    title = "Oops",
+    toggle = "Oops Toggle",
+    job = "broken job",
+    section = "Action Bars",
     init = function() end,
-    BuildPanel = function()
-      error("panel boom")
+    opts = function()
+      error("opts boom")
     end,
+    defaults = { enabled = true },
+    RowChanged = function() end,
   })
   local said = {}
   ns.say = function(msg)
@@ -281,9 +309,16 @@ do
   end
   ns.settings.Init()
   check("one category for the package", #categories == 1 and categories[1].name == "VocUI")
-  check("module pages build against the category", #builtWith == 1 and builtWith[1] == categories[1])
-  check("a broken panel never breaks the package", #said == 1 and said[1]:find("oops", 1, true) ~= nil)
-  check("slash-line note added", headers[1] == "More on the slash line: /vui help")
+  check(
+    "one section page for the shared section",
+    #pages == 1 and pages[1].name == "Action Bars" and pages[1].parent == categories[1]
+  )
+  check("section holds the working master toggle", #toggles == 1 and toggles[1].label == "Demo Toggle")
+  check("a broken toggle never breaks the section", #said == 1 and said[1]:find("oops", 1, true) ~= nil)
+  check(
+    "job note leads, slash-line note closes",
+    headers[1] == "demo job" and headers[#headers] == "More on the slash line: /vui help"
+  )
   ns.settings.Open()
   check("open goes to the category", openedID == 7)
   ns.settings.Init()
@@ -322,7 +357,7 @@ do
   ns.settings.Init()
   check(
     "empty panel names the module contract",
-    headers[1] == "No modules installed yet: modules add their own pages here"
+    headers[1] == "No modules installed yet: modules add their toggles here"
   )
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
@@ -487,9 +522,9 @@ do
     nil, nil, nil, nil
 end
 
--- Settings.lua Init: an unavailable module gets no page
+-- Settings.lua Init: an unavailable module adds no toggle
 do
-  local builtPages, subcats = {}, {}
+  local labels, subcats = {}, {}
   _G.Settings = {
     RegisterVerticalLayoutCategory = function(n)
       return {
@@ -506,35 +541,50 @@ do
     end,
     RegisterAddOnCategory = function() end,
     OpenToCategory = function() end,
+    RegisterAddOnSetting = function(page, variable, key, tbl, vtype, label, default)
+      local s = { page = page, key = key, label = label }
+      s.SetValueChangedCallback = function() end
+      return s
+    end,
+    CreateCheckbox = function(_, setting)
+      labels[#labels + 1] = setting.label
+      return {}
+    end,
   }
+  _G.SettingsPanel = {
+    GetLayout = function()
+      return {
+        AddInitializer = function() end,
+      }
+    end,
+  }
+  _G.CreateSettingsListSectionHeaderInitializer = function(text)
+    return text
+  end
   local ns = loadCore()
   ns.db = {}
-  ns.modules.Register({
-    name = "here",
-    job = "x",
-    init = function() end,
-    IsAvailable = function()
-      return true
-    end,
-    BuildPanel = function(page)
-      builtPages[#builtPages + 1] = page
-    end,
-  })
-  ns.modules.Register({
-    name = "gone",
-    job = "x",
-    init = function() end,
-    IsAvailable = function()
-      return false
-    end,
-    BuildPanel = function(page)
-      builtPages[#builtPages + 1] = page
-    end,
-  })
+  local function sectioned(name, available)
+    ns.modules.Register({
+      name = name,
+      toggle = name,
+      job = name,
+      section = "Action Bars",
+      init = function() end,
+      IsAvailable = function()
+        return available
+      end,
+      opts = function()
+        return ns.config.Section("modules." .. name, { enabled = true })
+      end,
+      defaults = { enabled = true },
+    })
+  end
+  sectioned("here", true)
+  sectioned("gone", false)
   ns.settings.Init()
   check(
-    "unavailable modules get no page",
-    #subcats == 1 and subcats[1].name == "here" and #builtPages == 1 and builtPages[1] == subcats[1]
+    "unavailable modules add no toggle",
+    #subcats == 1 and subcats[1].name == "Action Bars" and #labels == 1 and labels[1] == "here"
   )
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
@@ -676,7 +726,7 @@ do
   local live = ns.config.Section("demo", { enabled = true, label = "x" })
   check("wrong-typed keys reset to defaults", live.enabled == true and live.label == "x" and live.extra == 1)
 end
--- Settings.lua: no areas, no nesting; module pages hang off the category
+-- Settings.lua: no areas, no nesting; sections hang off the category
 do
   local pages = {}
   _G.Settings = {
@@ -694,29 +744,52 @@ do
       pages[#pages + 1] = page
       return page
     end,
+    RegisterAddOnSetting = function(page, variable, key, tbl, vtype, label, default)
+      local s = { page = page, key = key }
+      s.SetValueChangedCallback = function(_, fn)
+        s.callback = fn
+      end
+      return s
+    end,
+    CreateCheckbox = function()
+      return {}
+    end,
   }
+  _G.SettingsPanel = {
+    GetLayout = function()
+      return {
+        AddInitializer = function() end,
+      }
+    end,
+  }
+  _G.CreateSettingsListSectionHeaderInitializer = function(text)
+    return text
+  end
   local ns = loadCore()
   ns.db = {}
-  local builtWith = nil
-  ns.modules.Register({
-    name = "demo",
-    title = "Demo",
-    job = "x",
-    section = "Action Bars",
-    init = function() end,
-    BuildPanel = function(page)
-      builtWith = page
-    end,
-  })
-  check("no section pages", ns.settings.SectionPage == nil)
-  check("no sub-page helper", ns.settings.AddSubPage == nil)
+  local function sectioned(name, section)
+    ns.modules.Register({
+      name = name,
+      toggle = name,
+      job = name,
+      section = section,
+      init = function() end,
+      opts = function()
+        return ns.config.Section("modules." .. name, { enabled = true })
+      end,
+      defaults = { enabled = true },
+    })
+  end
+  sectioned("one", "Action Bars")
+  sectioned("two", "Action Bars")
+  sectioned("solo", nil)
   ns.settings.Init()
   local names = {}
   for _, p in ipairs(pages) do
     names[#names + 1] = p.name
   end
-  check("module pages hang straight off VocUI", table.concat(names, "|") == "Demo" and builtWith == pages[1])
-  check("module pages parent the category", pages[1] ~= nil and pages[1].parent.name == "VocUI")
+  check("shared sections build one page", table.concat(names, "|") == "Action Bars|solo")
+  check("section pages parent the category", pages[1] ~= nil and pages[1].parent.name == "VocUI")
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
 -- Drawer module: a macro directive becomes a flyout action list
@@ -726,7 +799,6 @@ local DRAWER = {
   "modules/drawer/Flyout.lua",
   "modules/drawer/Scan.lua",
   "modules/drawer/Editor.lua",
-  "modules/drawer/Panel.lua",
 }
 local function loadDrawer()
   local ns = loadCore()
@@ -880,11 +952,13 @@ do
   end
   check("drawer registers its descriptor", found ~= nil and found.title == "Drawer")
   check("drawer lives on action bars", found ~= nil and found.section == "Action Bars")
+  check("drawer toggle reads Drawers", found ~= nil and found.toggle == "Drawers")
   check("drawer defaults on", found ~= nil and found.default == true)
 end
 
--- Drawer settings: VocUI > Drawer, five rows on the flat module page
+-- Drawer settings: VocUI > Action Bars holds the Drawers toggle
 do
+  local pages, labels = {}, {}
   _G.Settings = {
     RegisterVerticalLayoutCategory = function(n)
       return {
@@ -896,34 +970,40 @@ do
     end,
     RegisterAddOnCategory = function() end,
     RegisterVerticalLayoutSubcategory = function(parent, n)
-      return { name = n, parent = parent }
+      local page = { name = n, parent = parent }
+      pages[#pages + 1] = page
+      return page
     end,
     RegisterAddOnSetting = function(page, variable, key, tbl, vtype, label, default)
-      local s = { page = page, key = key, vtype = vtype }
+      local s = { page = page, key = key, vtype = vtype, label = label }
       s.SetValueChangedCallback = function(_, fn)
         s.callback = fn
       end
       return s
     end,
-    CreateCheckbox = function()
+    CreateCheckbox = function(_, setting)
+      labels[#labels + 1] = setting.label
       return {}
     end,
   }
+  _G.SettingsPanel = {
+    GetLayout = function()
+      return {
+        AddInitializer = function() end,
+      }
+    end,
+  }
+  _G.CreateSettingsListSectionHeaderInitializer = function(text)
+    return text
+  end
   local ns = loadDrawer()
   ns.db = {}
   ns.settings.Init()
-  ns.drawer.panelBuilt = nil
-  local cat = { name = "VocUI" }
-  local drawerPage = _G.Settings.RegisterVerticalLayoutSubcategory(cat, "Drawer")
-  local rows = ns.drawer.BuildPanel(drawerPage)
-  check("drawer builds five rows", rows == 5)
-  check("drawer page hangs off VocUI", drawerPage.parent == cat)
-  check(
-    "drawer state nests under modules",
-    ns.db.modules.drawer.enabled == true and ns.db.modules.drawer.closeAfterClick == true
-  )
-  ns.config.Set("modules.drawer", "singleRow", true)
-  check("drawer options apply live", ns.drawer.opts().singleRow == true)
+  check("action bars page hangs off VocUI", #pages == 1 and pages[1].name == "Action Bars")
+  check("drawers master toggle built", #labels == 1 and labels[1] == "Drawers")
+  check("drawer keeps one toggle", ns.db.modules.drawer.enabled == true and ns.db.modules.drawer.closeAfterClick == nil)
+  ns.config.Set("modules.drawer", "enabled", false)
+  check("drawer toggle applies live", ns.drawer.opts().enabled == false)
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
 
@@ -956,7 +1036,7 @@ do
   check("empty survey says so", said[#said] == "no drawer macros")
 end
 
--- Drawer scan: roster reads, combat defers, options gate
+-- Drawer scan: roster reads, combat defers
 do
   local ns = loadDrawer()
   ns.db = {}
@@ -1047,7 +1127,6 @@ local CONSUMABLES = {
   "modules/consumables/Data.lua",
   "modules/consumables/Build.lua",
   "modules/consumables/Scan.lua",
-  "modules/consumables/Panel.lua",
 }
 local function loadConsumables()
   local ns = loadCore()
@@ -1060,18 +1139,6 @@ end
 local function stubCtx(ns, over)
   local ctx = {
     version = "forever",
-    opts = {
-      enabled = true,
-      includeStopcasting = false,
-      goBackToFirstHeal = false,
-      lowPriorityHealthstones = false,
-      witheringPotions = false,
-      cavedwellerDelight = true,
-      heartseekingInjector = false,
-      includeRejuvenationPotions = true,
-      includeBuffFood = false,
-      soulburn = false,
-    },
     counts = {},
     known = {},
     minLevel = {},
@@ -1080,9 +1147,7 @@ local function stubCtx(ns, over)
     battleground = nil,
     mapID = nil,
     isRetail = false,
-    isWarlock = false,
     faction = nil,
-    tinker = nil,
     rapidRegenKnown = false,
     spellName = function(id)
       return "Spell" .. tostring(id)
@@ -1095,12 +1160,6 @@ local function stubCtx(ns, over)
     end,
     itemIcon = function(id)
       return 134330
-    end,
-    baseCooldown = function(id)
-      return nil
-    end,
-    healthstoneCooldown = function()
-      return nil
     end,
   }
   if over ~= nil then
@@ -1121,7 +1180,17 @@ do
   end
   check("consumables registers its descriptor", found ~= nil and found.title == "Consumables")
   check("consumables lives on action bars", found ~= nil and found.section == "Action Bars")
+  check("consumables toggle reads Auto Consumables", found ~= nil and found.toggle == "Auto Consumables")
   check("consumables defaults on", found ~= nil and found.default == true)
+end
+
+do
+  local ns = loadConsumables()
+  local defaults = ns.consumables.defaults
+  check(
+    "consumables keeps one toggle",
+    defaults.enabled == true and defaults.includeBuffFood == nil and defaults.soulburn == nil
+  )
 end
 
 do
@@ -1144,7 +1213,7 @@ do
       hasGroup = true
     end
   end
-  check("naaru rides one toggle", hasGroup)
+  check("naaru rides one entry", hasGroup)
   local ranks = 0
   for _, entry in ipairs(Data.spells.forever) do
     if entry.id == 19236 and entry.ranks ~= nil then
@@ -1207,32 +1276,26 @@ do
   local ns = loadConsumables()
   local Build = ns.consumables.Build
   local ctx = stubCtx(ns, { version = "retail", counts = { [191371] = 1, [207041] = 1, [13446] = 1 } })
-  ctx.opts.witheringPotions = false
   local picks = Build.potions(ctx)
   local kept = {}
   for _, e in ipairs(picks) do
     kept[e.id] = true
   end
-  check("withering off drops both kinds", kept[191371] == nil and kept[207041] == nil and kept[13446] ~= nil)
-  ctx.opts.witheringPotions = true
-  local picksOn = Build.potions(ctx)
-  local keptOn = {}
-  for _, e in ipairs(picksOn) do
-    keptOn[e.id] = true
-  end
-  check("withering on keeps both kinds", keptOn[191371] ~= nil and keptOn[207041] ~= nil)
+  check("withering never counts", kept[191371] == nil and kept[207041] == nil and kept[13446] ~= nil)
 end
 
 do
   local ns = loadConsumables()
   local Build = ns.consumables.Build
-  local plain = stubCtx(ns, { counts = { [238638] = 1, [1113] = 1 } })
-  local found = Build.food(plain)
-  check("buff food filtered by default", found ~= nil and found.id == 1113)
-  local with = stubCtx(ns, { counts = { [238638] = 1 } })
-  with.opts.includeBuffFood = true
-  local foundOn = Build.food(with)
-  check("buff toggle admits buff food", foundOn ~= nil and foundOn.id == 238638)
+  local both = stubCtx(ns, { counts = { [238638] = 1, [1113] = 1 } })
+  local found = Build.food(both)
+  check("well fed wins over conjured", found ~= nil and found.id == 238638)
+  local conjured = stubCtx(ns, { counts = { [1113] = 2 } })
+  check("conjured is the fallback", (Build.food(conjured) or {}).id == 1113)
+  local none = stubCtx(ns, { counts = {} })
+  check("no food stays empty", Build.food(none) == nil)
+  local buffDrink = stubCtx(ns, { counts = { [249870] = 1 } })
+  check("buff drinks never count", Build.drink(buffDrink) == nil)
 end
 
 do
@@ -1241,32 +1304,14 @@ do
   local ctx = stubCtx(ns, {
     counts = { [13446] = 2 },
     known = { [19236] = true },
-    opts = {
-      enabled = true,
-      includeStopcasting = true,
-      goBackToFirstHeal = true,
-      lowPriorityHealthstones = false,
-      witheringPotions = false,
-      cavedwellerDelight = false,
-      heartseekingInjector = false,
-      includeRejuvenationPotions = true,
-      includeBuffFood = false,
-      soulburn = true,
-      ["spell_19236"] = true,
-    },
     spellName = function(id)
       if id == 19236 then
         return "Desperate Prayer"
       end
     end,
-    baseCooldown = function(id)
-      if id == 19236 then
-        return 180
-      end
-    end,
   })
   local text = Build.macroText("potion", ctx)
-  local expected = "#showtooltip\n/stopcasting\n/castsequence [@player] reset=combat/180 Desperate Prayer, item:13446"
+  local expected = "#showtooltip\n/castsequence [@player] reset=combat Desperate Prayer, item:13446"
   check("potion macro threads spell then potion", text == expected)
 end
 
@@ -1276,22 +1321,9 @@ do
   local ctx = stubCtx(ns, {
     version = "retail",
     isRetail = true,
-    isWarlock = true,
     counts = { [5512] = 2, [271884] = 5 },
     minLevel = {},
     known = { [385899] = true },
-    opts = {
-      enabled = true,
-      includeStopcasting = false,
-      goBackToFirstHeal = false,
-      lowPriorityHealthstones = false,
-      witheringPotions = false,
-      cavedwellerDelight = false,
-      heartseekingInjector = false,
-      includeRejuvenationPotions = true,
-      includeBuffFood = false,
-      soulburn = true,
-    },
     spellName = function(id)
       if id == 385899 then
         return "Soulburn"
@@ -1300,7 +1332,8 @@ do
     end,
   })
   local text = Build.macroText("potion", ctx)
-  check("soulburn leads for warlocks", text:find("/cast %[combat%] Soulburn", 1) ~= nil)
+  check("no soulburn opener, ever", text:find("/cast %[combat%]", 1) == nil)
+  check("stones still lead on retail", text:find("item:5512, item:271884", 1, true) ~= nil)
 end
 
 do
@@ -1327,17 +1360,20 @@ end
 do
   local ns = loadConsumables()
   local Build = ns.consumables.Build
-  check("spell keys read by id", Build.spellKey({ id = 133 }) == "spell_133")
-  check("spell groups keep their key", Build.spellKey({ key = "spell_naaru", ids = { 1, 2 } }) == "spell_naaru")
-  local noop = stubCtx(ns, {
-    counts = {},
+  local ctx = stubCtx(ns, {
+    counts = { [19236] = 0, [13446] = 1 },
+    known = { [19236] = true },
     spellName = function(id)
-      return nil
+      if id == 19236 then
+        return "Desperate Prayer"
+      end
     end,
   })
-  noop.opts.goBackToFirstHeal = true
-  check("empty order means no timer", Build.resetSuffix({}, noop) == "")
-  check("go-back off means plain reset", Build.resetSuffix({ { kind = "item", id = 13446 } }, stubCtx(ns, {})) == "")
+  local text = Build.macroText("potion", ctx)
+  check(
+    "reset is always plain combat",
+    text:find("reset=combat ", 1, true) ~= nil and text:find("reset=combat/", 1, true) == nil
+  )
 end
 
 do
@@ -1606,19 +1642,8 @@ do
       return nil
     end,
   })
-  base.opts.goBackToFirstHeal = true
   local text = Build.macroText("potion", base)
-  check("healthstone first sets no timer without cooldown", text:find("reset=combat ", 1, true) ~= nil)
-  local noreturn =
-    stubCtx(ns, { version = "retail", isRetail = true, counts = { [5512] = 2, [271884] = 5 }, known = {} })
-  noreturn.opts.goBackToFirstHeal = false
-  check("go-back off keeps plain reset", Build.macroText("potion", noreturn):find("reset=combat ", 1, true) ~= nil)
-  local low = stubCtx(ns, { version = "retail", isRetail = true, counts = { [5512] = 2, [271884] = 5 }, known = {} })
-  low.opts.lowPriorityHealthstones = true
-  check(
-    "low priority moves healthstones last",
-    Build.macroText("potion", low):find("item:271884, item:5512", 1, true) ~= nil
-  )
+  check("healthstones lead with plain reset", text:find("reset=combat item:5512", 1, true) ~= nil)
   local bg = stubCtx(ns, { counts = { [17348] = 1, [13446] = 1 }, battleground = "pvp" })
   check(
     "battleground draughts lead in pvp",
@@ -1656,84 +1681,32 @@ do
   check("empty bandage stays bare", Build.macroText("bandage", bare) == "#showtooltip\n")
 end
 
-do -- Panel rows: plain labels, every toggle keyed, every row tipped
-  local ns = loadConsumables()
-  local Panel = ns.consumables.Panel
-  local builders = {
-    Panel.potionRows("forever"),
-    Panel.manaRows(),
-    Panel.foodRows(),
-    Panel.drinkRows(),
-    Panel.bandageRows(),
-  }
-  local plain, keyed, tipped = true, true, true
-  for _, rows in ipairs(builders) do
-    for _, row in ipairs(rows) do
-      if row.label ~= nil and row.label:find("_", 1, true) ~= nil then
-        plain = false
-      end
-      if row.kind == "checkbox" and row.key == nil then
-        keyed = false
-      end
-      if (row.kind == "checkbox" or row.kind == "button") and (row.tooltip or "") == "" then
-        tipped = false
-      end
-    end
-  end
-  check("option labels carry no underscores", plain)
-  check("every toggle has a key", keyed)
-  check("every row teaches through its tooltip", tipped)
-  check("mana toggle reads plain", Panel.manaRows()[1].label == "Include rejuvenation potions")
-  check("food toggle reads plain", Panel.foodRows()[1].label == "Include buff food")
-end
-
-do -- Option flips apply without a client frame
+do -- The toggle is the whole interface: RowChanged stays headless-safe
   local ns = loadConsumables()
   ns.db = {}
-  check("row change applies headless", pcall(ns.consumables.RowChanged, "goBackToFirstHeal") == true)
+  check("row change applies headless", pcall(ns.consumables.RowChanged, "anything") == true)
   check("enabled flip applies headless", pcall(ns.consumables.RowChanged, "enabled") == true)
 end
 
-do -- Show buttons speak through chat
+do -- describe stays quiet on empty bags, names the pick with its count
   local ns = loadConsumables()
-  ns.db = {}
-  local said = {}
-  ns.say = function(text)
-    said[#said + 1] = text
-  end
-  _G.GetBuildInfo = function()
-    return "Forever", "1.60.1", "16001", 16001
-  end
-  _G.C_Item = {
-    GetItemCount = function(id)
-      return 0
+  local Build = ns.consumables.Build
+  local empty = stubCtx(ns, { counts = {} })
+  check("describe stays quiet with nothing", #Build.describe("mana", empty) == 0)
+  local full = stubCtx(ns, {
+    counts = { [13444] = 3 },
+    itemName = function(id)
+      return "Item" .. tostring(id)
     end,
-    GetItemInfo = function(id)
-      return "n", "l", 1, 5, 1
+    itemIcon = function(id)
+      return 134330
     end,
-  }
-  _G.C_Spell = {}
-  _G.UnitClass = function()
-    return "Hunter", "HUNTER"
-  end
-  _G.UnitLevel = function()
-    return 80
-  end
-  ns.consumables.Scan.init()
-  ns.consumables.Panel.show("mana", "AutoManaPotion")
-  check("show admits an empty bag", #said == 1 and said[1] == "nothing usable for AutoManaPotion")
-  _G.C_Item.GetItemCount = function(id)
-    if id == 13444 then
-      return 3
-    end
-    return 0
-  end
-  local lines = capturePrint(function()
-    ns.consumables.Panel.show("mana", "AutoManaPotion")
-  end)
-  check("show lists the mana pick with its count", #lines == 1 and lines[1]:find("x3", 1, true) ~= nil)
-  _G.GetBuildInfo, _G.C_Item, _G.C_Spell = nil, nil, nil
-  _G.UnitClass, _G.UnitLevel = nil, nil
+  })
+  local lines = Build.describe("mana", full)
+  check(
+    "describe lists the mana pick with its count",
+    #lines == 1 and lines[1].text == "Item13444" and lines[1].count == 3
+  )
 end
 
 print(string.format("%d passed, %d failed", pass, fail))
