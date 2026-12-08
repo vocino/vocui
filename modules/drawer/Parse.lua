@@ -192,10 +192,6 @@ function live.prof(orderIndex)
     getSlot = function()
       return C_SpellBook.GetSpellBookItemType(slot, 0)
     end
-  elseif type(GetSpellBookItemInfo) == "function" then
-    getSlot = function()
-      return GetSpellBookItemInfo(slot, "spell")
-    end
   end
   if not getSlot then
     return nil

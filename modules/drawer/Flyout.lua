@@ -197,9 +197,7 @@ local function buildSecure()
       "Frame",
       "VocUIDrawerContainer",
       UIParent,
-      "SecureHandlerMouseUpDownTemplate, SecureHandlerShowHideTemplate",
-      "SecureHandlerClickTemplate",
-      "InsecureMouseClicksPropagatorTemplate, InsecureMouseMotionPropagatorTemplate"
+      "SecureHandlerMouseUpDownTemplate, SecureHandlerShowHideTemplate, SecureHandlerClickTemplate, InsecureMouseClicksPropagatorTemplate, InsecureMouseMotionPropagatorTemplate"
     )
   end)
   if not ok or type(root) ~= "table" then
@@ -207,7 +205,7 @@ local function buildSecure()
     return false
   end
   root:Hide()
-  root:SetAllPoints(true)
+  root:SetAllPoints()
   root:SetFrameStrata("BACKGROUND")
   root:SetAttribute("_onclick", "self:Hide();")
   container = CreateFrame("Frame", nil, root, "SecureHandlerStateTemplate")

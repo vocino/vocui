@@ -140,6 +140,9 @@ local function acquirePreview(index)
       return
     end
     if type(IsControlKeyDown) == "function" and IsControlKeyDown() then
+      -- drawerAction is set by the module when the preview button is filled;
+      -- the analyzer cannot see it through the Button class.
+      ---@diagnostic disable-next-line: undefined-field
       local action = self.drawerAction
       if action and action.icon and currentMacro and type(EditMacro) == "function" then
         pcall(EditMacro, currentMacro, nil, action.icon)
@@ -227,7 +230,9 @@ local function cursorAction()
   if type(GetCursorInfo) ~= "function" then
     return nil
   end
-  local ok, infoType, arg1 = pcall(GetCursorInfo)
+  local cursor = { pcall(GetCursorInfo) }
+  ---@type boolean, string|nil, any
+  local ok, infoType, arg1 = cursor[1], cursor[2], cursor[3]
   if not ok or infoType == nil then
     return nil
   end
@@ -364,7 +369,7 @@ local function buildExtra(parent)
   note:SetPoint("RIGHT", frame, "RIGHT", -16, 0)
   noteLine = note
   receptor = CreateFrame("Button", nil, frame)
-  receptor:SetAllPoints(true)
+  receptor:SetAllPoints()
   receptor:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   receptorLabel = receptor:CreateFontString(nil, "OVERLAY", "GameFontNormal")
   receptorLabel:SetPoint("CENTER", receptor, "CENTER", 0, 0)
