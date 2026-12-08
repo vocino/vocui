@@ -324,9 +324,14 @@ end
 
 -- A module building on a future area gets that area's page; anything
 -- else gets its own subcategory, falling back to the parent page.
+-- Descriptors register directly, so the section lives on the module
+-- itself or on its nested descriptor; either shape routes the same.
 local function pageFor(mod)
-  if type(mod) == "table" and type(mod.descriptor) == "table" then
-    local section = mod.descriptor.section
+  if type(mod) == "table" then
+    local section = mod.section
+    if type(mod.descriptor) == "table" and type(mod.descriptor.section) == "string" then
+      section = mod.descriptor.section
+    end
     if type(section) == "string" then
       local page = settings.SectionPage(section)
       if page ~= nil then

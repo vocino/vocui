@@ -995,10 +995,21 @@ do
       built = ns.settings.BuildModulePage(fake, page)
     end,
   })
+  local flatBuiltWith = nil
+  ns.modules.Register({
+    name = "drawer",
+    title = "Drawer",
+    section = "Action Bars",
+    init = function() end,
+    BuildPanel = function(page)
+      flatBuiltWith = page
+    end,
+  })
   ns.settings.Init()
   local section = ns.settings.SectionPage("Action Bars")
   check("action bars section exists", section ~= nil and section.name == "Action Bars")
   check("section modules build on the section", builtWith == section and built == 1)
+  check("flat descriptors route the same way", flatBuiltWith == section)
   ns.drawer.panelBuilt = nil
   local rows = ns.drawer.BuildPanel(section)
   check("drawer builds five rows", rows == 5)
