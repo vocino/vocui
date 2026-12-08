@@ -21,6 +21,7 @@ local CORE = {
   "core/Config.lua",
   "core/Modules.lua",
   "core/Settings.lua",
+  "core/Window.lua",
   "core/Slash.lua",
   "core/Main.lua",
 }
@@ -224,7 +225,7 @@ do
   check("GetAll returns a fresh list", a ~= b and #a == 5)
 end
 
--- Settings.lua: one native category; modules add their own sections
+-- Settings.lua: one bridge category with an opener; the window owns options
 do
   local categories, openedID, headers = {}, nil, {}
   _G.Settings = {
@@ -255,43 +256,41 @@ do
   _G.CreateSettingsListSectionHeaderInitializer = function(text)
     return text
   end
+  local inits = {}
+  _G.CreateSettingsButtonInitializer = function(name, buttonText, onClick, tooltip, addSearchTags)
+    local init = { name = name, buttonText = buttonText, click = onClick, tooltip = tooltip }
+    inits[#inits + 1] = init
+    return init
+  end
 
   local ns = loadCore()
   ns.db = {}
-  local builtWith = {}
   ns.modules.Register({
     name = "demo",
     job = "x",
     init = function() end,
-    BuildPanel = function(cat)
-      builtWith[#builtWith + 1] = cat
-    end,
   })
-  ns.modules.Register({
-    name = "oops",
-    job = "x",
-    init = function() end,
-    BuildPanel = function()
-      error("panel boom")
-    end,
-  })
-  local said = {}
-  ns.say = function(msg)
-    said[#said + 1] = msg
-  end
   ns.settings.Init()
   check("one category for the package", #categories == 1 and categories[1].name == "VocUI")
-  check("module sections build against the category", #builtWith == 1 and builtWith[1] == categories[1])
-  check("a broken panel never breaks the package", #said == 1 and said[1]:find("oops", 1, true) ~= nil)
-  check("slash-line note added", headers[1] == "More on the slash line: /vui help")
+  check("modules build no native pages", #inits == 1 and inits[1].name == "Open options")
+  check(
+    "bridge notes name the window and the slash",
+    headers[1] == "VocUI options open in their own window" and headers[#headers] == "Or on the slash line: /vui"
+  )
+  local realCreate = _G.CreateFrame
+  _G.CreateFrame = nil
+  local ok, shown = pcall(inits[1].click)
+  _G.CreateFrame = realCreate
+  check("the opener toggles without a client", ok == true and shown == false)
   ns.settings.Open()
   check("open goes to the category", openedID == 7)
   ns.settings.Init()
   check("init builds the category once", #categories == 1)
-  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
+  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer, _G.CreateSettingsButtonInitializer =
+    nil, nil, nil, nil
 end
 
--- Settings.lua: no modules yet, so the panel says where sections go
+-- Settings.lua: without the button factory the bridge still notes
 do
   local headers = {}
   _G.Settings = {
@@ -321,8 +320,8 @@ do
   ns.db = {}
   ns.settings.Init()
   check(
-    "empty panel names the module contract",
-    headers[1] == "No modules installed yet: modules add their own sections here"
+    "bridge notes survive without the button factory",
+    headers[1] == "VocUI options open in their own window" and #headers == 2
   )
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
@@ -340,206 +339,138 @@ do
   check("open without Settings prints the path", said == "open Settings > AddOns > VocUI")
 end
 
--- Settings.lua BuildPage: slider, header, and choices rows
+-- Window.lua: areas, module rows, and option rows are data
 do
-  local registered, created, headers = {}, {}, {}
-  _G.Settings = {
-    RegisterAddOnSetting = function(page, variable, key, tbl, vtype, label, default)
-      local s = { page = page, key = key, vtype = vtype }
-      s.SetValueChangedCallback = function(_, fn)
-        s.callback = fn
-      end
-      registered[#registered + 1] = s
-      return s
-    end,
-    CreateCheckbox = function(_, s, tooltip)
-      created[#created + 1] = { kind = "checkbox", setting = s, tooltip = tooltip }
-      return {}
-    end,
-    CreateSliderOptions = function(minValue, maxValue, step)
-      return { minValue = minValue, maxValue = maxValue, step = step }
-    end,
-    CreateSlider = function(_, s, options, tooltip)
-      created[#created + 1] = { kind = "slider", setting = s, options = options, tooltip = tooltip }
-      return {}
-    end,
-    CreateDropdown = function(_, s, options, tooltip)
-      created[#created + 1] = { kind = "dropdown", setting = s, options = options, tooltip = tooltip }
-      return {}
-    end,
-    CreateControlTextContainer = function()
-      local data = {}
-      return {
-        Add = function(_, v, label, tip)
-          data[#data + 1] = { value = v, label = label, tooltip = tip }
-        end,
-        GetData = function()
-          return data
-        end,
-      }
-    end,
-  }
-  _G.SettingsPanel = {
-    GetLayout = function()
-      return {
-        AddInitializer = function(_, init)
-          headers[#headers + 1] = init
-        end,
-      }
-    end,
-  }
-  _G.CreateSettingsListSectionHeaderInitializer = function(text)
-    return text
-  end
-  local buttons = {}
-  _G.CreateSettingsButtonInitializer = function(name, buttonText, onClick, tooltip, addSearchTags)
-    local init = { name = name, buttonText = buttonText, tooltip = tooltip, addSearchTags = addSearchTags }
-    function init.SetParentInitializer(_, parent, gate)
-      init.parent, init.gate = parent, gate
-    end
-    buttons[#buttons + 1] = { init = init, click = onClick }
-    return init
-  end
   local ns = loadCore()
-  ns.db = {}
-  local changed = {}
-  local built = ns.settings.BuildPage(
-    {},
-    "VocUI_demo_",
-    ns.config.Section("demo", { enabled = true, level = 5, mode = "a" }),
-    { enabled = true, level = 5, mode = "a" },
-    {
-      { key = "enabled", kind = "checkbox", label = "On", tooltip = "Toggle" },
-      { kind = "header", label = "Group" },
-      { key = "level", kind = "slider", label = "Level", tooltip = "How much", min = 1, max = 10, step = 2 },
-      {
-        key = "mode",
-        kind = "dropdown",
-        label = "Mode",
-        tooltip = "Which",
-        choices = {
-          { value = "a", label = "Alpha", tooltip = "First" },
-          { value = "b", label = "Beta", tooltip = "Second" },
-        },
-      },
-      {
-        kind = "button",
-        label = "Survey bags",
-        button = "Survey",
-        tooltip = "List matches",
-        action = "survey",
-      },
-    },
-    function()
-      return true
-    end,
-    function(key)
-      changed[#changed + 1] = key
-    end
-  )
-  check("page builds the checkbox, slider, dropdown, and button rows", built == 4)
-  check(
-    "section header adds a label and the button adds its control",
-    #headers == 2 and headers[1] == "Group" and headers[2] == buttons[1].init and #registered == 3
-  )
-  local slider
-  for _, c in ipairs(created) do
-    if c.kind == "slider" then
-      slider = c
-    end
-  end
-  check(
-    "slider carries the range, the step, and the tooltip",
-    slider ~= nil
-      and slider.options.minValue == 1
-      and slider.options.maxValue == 10
-      and slider.options.step == 2
-      and slider.tooltip == "How much"
-  )
-  local dropdown
-  for _, c in ipairs(created) do
-    if c.kind == "dropdown" then
-      dropdown = c
-    end
-  end
-  local picked = dropdown ~= nil and dropdown.options() or {}
-  check(
-    "dropdown choices become the options",
-    #picked == 2 and picked[1].value == "a" and picked[2].label == "Beta" and dropdown.tooltip == "Which"
-  )
-  check(
-    "button carries its label, caption, tooltip, and search tags",
-    #buttons == 1
-      and buttons[1].init.name == "Survey bags"
-      and buttons[1].init.buttonText == "Survey"
-      and buttons[1].init.tooltip == "List matches"
-      and buttons[1].init.addSearchTags == true
-  )
-  registered[1].callback()
-  buttons[1].click()
-  check("button presses call back with the action", changed[2] == "survey")
-  check(
-    "button rows gate on the toggle without storing anything",
-    buttons[1].init.parent ~= nil and type(buttons[1].init.gate) == "function" and #registered == 3
-  )
-  check("row changes call back with the key", changed[1] == "enabled")
-  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer, _G.CreateSettingsButtonInitializer =
-    nil, nil, nil, nil
-end
-
--- Settings.lua Init: an unavailable module gets no page
-do
-  local builtPages, subcats = {}, {}
-  _G.Settings = {
-    RegisterVerticalLayoutCategory = function(n)
-      return {
-        name = n,
-        GetID = function()
-          return 7
-        end,
-      }
-    end,
-    RegisterVerticalLayoutSubcategory = function(parent, n)
-      local sub = { name = n, parent = parent }
-      subcats[#subcats + 1] = sub
-      return sub
-    end,
-    RegisterAddOnCategory = function() end,
-    OpenToCategory = function() end,
-  }
-  local ns = loadCore()
-  ns.db = {}
+  ns.db = { modules = { demo = { enabled = true, level = 3 } } }
+  local seen, acted = {}, {}
   ns.modules.Register({
-    name = "here",
-    job = "x",
+    name = "demo",
+    title = "Demo",
+    job = "Does things",
+    section = "Action Bars",
     init = function() end,
-    IsAvailable = function()
-      return true
+    State = function()
+      return ns.config.Section("modules.demo", { enabled = true, level = 3 })
     end,
-    BuildPanel = function(page)
-      builtPages[#builtPages + 1] = page
+    Options = function()
+      return {
+        { key = "enabled", kind = "checkbox", label = "On", tooltip = "Toggle" },
+        { key = "level", kind = "checkbox", label = "Level", tooltip = "How much" },
+      }
+    end,
+    RowChanged = function(key)
+      seen[#seen + 1] = key
+    end,
+    OnAction = function(action)
+      acted[#acted + 1] = action
+    end,
+  })
+  ns.modules.Register({
+    name = "plain",
+    title = "Plain",
+    job = "Keeps no options",
+    section = "Action Bars",
+    init = function() end,
+    State = function()
+      return ns.config.Section("modules.plain", { enabled = false })
     end,
   })
   ns.modules.Register({
     name = "gone",
-    job = "x",
+    title = "Gone",
+    job = "Cannot work here",
+    section = "Action Bars",
     init = function() end,
     IsAvailable = function()
       return false
     end,
-    BuildPanel = function(page)
-      builtPages[#builtPages + 1] = page
+    State = function()
+      return {}
+    end,
+    Options = function()
+      return {}
     end,
   })
-  ns.settings.Init()
+  local names = {}
+  for _, area in ipairs(ns.window.Areas()) do
+    names[#names + 1] = area.name
+  end
   check(
-    "unavailable modules get no page",
-    #subcats == 6 and subcats[6].name == "here" and #builtPages == 1 and builtPages[1] == subcats[6]
+    "areas mirror the native subgroups",
+    table.concat(names, "|") == "Interface|Action Bars|Combat|Social|Nameplates"
   )
-  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
+  local rows = ns.window.ModulesIn("Action Bars")
+  check("one row per available module", #rows == 2)
+  check(
+    "rows name the module and its screen",
+    rows[1].title == "Demo" and rows[1].job == "Does things" and rows[1].enabled == true and rows[1].hasOptions == true
+  )
+  check("optionless modules keep no chevron", rows[2].title == "Plain" and rows[2].hasOptions == false)
+  check("empty areas read empty", #ns.window.ModulesIn("Combat") == 0)
+  check("unknown areas read empty", #ns.window.ModulesIn("Bogus") == 0)
+  local opts = ns.window.OptionRows(rows[1].mod)
+  check("option rows come from the module", #opts == 2 and opts[1].key == "enabled" and opts[2].label == "Level")
+  check("modules without builders read nil", ns.window.OptionRows(rows[2].mod) == nil)
 end
 
--- Slash.lua: short and long forms, bare opens settings, the rest is help
+-- Window.lua: the window builds, toggles, and drives module screens
+do
+  local ns = loadCore()
+  ns.db = { modules = { demo = { enabled = true } } }
+  local changed, acted = {}, {}
+  ns.modules.Register({
+    name = "demo",
+    title = "Demo",
+    job = "Does things",
+    section = "Combat",
+    init = function() end,
+    State = function()
+      return ns.config.Section("modules.demo", { enabled = true })
+    end,
+    Options = function()
+      return {
+        { key = "enabled", kind = "checkbox", label = "On", tooltip = "Toggle" },
+        { kind = "header", label = "Group" },
+        { kind = "note", label = "A note" },
+        { kind = "button", label = "Do it", tooltip = "Acts", action = "doit" },
+      }
+    end,
+    RowChanged = function(key)
+      changed[#changed + 1] = key
+    end,
+    OnAction = function(action)
+      acted[#acted + 1] = action
+    end,
+  })
+  local realCreate = _G.CreateFrame
+  _G.CreateFrame = nil
+  check("no toggle without a client", ns.window.Toggle() == false)
+  _G.CreateFrame = realCreate
+  check("toggle builds and shows", ns.window.Toggle() == true and ns.window.frame ~= nil)
+  check("toggle hides again", ns.window.Toggle() == false)
+  ns.window.Toggle()
+  ns.window.Show("Combat")
+  local rows = ns.window.Rows()
+  check("area screens list the module row", #rows == 6)
+  rows[3]:SetChecked(false)
+  rows[3]:Click()
+  check("area toggles write state and tell the module", ns.db.modules.demo.enabled == false and changed[1] == "enabled")
+  rows[6]:Click()
+  local screen = ns.window.Rows()
+  check("chevrons open the module screen", #screen == 8 and screen[1].label.text == "< Back")
+  screen[8]:Click()
+  check("screen buttons dispatch the action", #acted == 1 and acted[1] == "doit")
+  screen[1]:Click()
+  check("back returns to the area", #ns.window.Rows() == 6)
+  local ok = pcall(ns.window.Show, "Interface")
+  check("empty areas show the note", ok and #ns.window.Rows() == 3)
+  check("unknown modules never open", pcall(ns.window.ShowModule, nil) and #ns.window.Rows() == 3)
+  ns.window.Toggle()
+  check("closing hides the window", ns.window.frame:IsShown() == false)
+end
+
+-- Slash.lua: short and long forms, bare toggles the window, the rest is help
 do
   local ns = loadCore()
   check("short slash is /vui", _G.SLASH_VOCUI1 == "/vui")
@@ -551,10 +482,16 @@ do
     ns.HELP[#ns.HELP]:find("help", 1, true) ~= nil and ns.HELP[#ns.HELP]:find("/vocui", 1, true) ~= nil
   )
 
-  local opened, played = 0, {}
+  local opened, toggled, played = 0, 0, {}
   ns.settings = {
     Open = function()
       opened = opened + 1
+    end,
+  }
+  ns.window = {
+    Toggle = function()
+      toggled = toggled + 1
+      return true
     end,
   }
   ns.play = function(kind)
@@ -565,7 +502,8 @@ do
     _G.SlashCmdList.VOCUI("config")
     _G.SlashCmdList.VOCUI("CONFIG")
   end)
-  check("bare and config open settings", opened == 3)
+  check("bare toggles the window", toggled == 1)
+  check("config opens the bridge", opened == 2)
   check("opening plays the open sound", #played == 3 and played[1] == "open")
   check("openers print nothing", #printed == 0)
 
@@ -573,7 +511,7 @@ do
     _G.SlashCmdList.VOCUI("bogus-command")
     _G.SlashCmdList.VOCUI("help")
   end)
-  check("typos print help, never act", opened == 3 and #lines == 2 * (1 + #ns.HELP))
+  check("typos print help, never act", toggled == 1 and opened == 2 and #lines == 2 * (1 + #ns.HELP))
   check("help lines carry the prefix", lines[1]:find("^|cff66ccffVocUI|r: ") ~= nil)
 end
 
@@ -586,17 +524,18 @@ do
       and type(_G.VocUI_CompartmentEnter) == "function"
       and type(_G.VocUI_CompartmentLeave) == "function"
   )
-  local opened, played = 0, 0
-  ns.settings = {
-    Open = function()
-      opened = opened + 1
+  local toggled, played = 0, 0
+  ns.window = {
+    Toggle = function()
+      toggled = toggled + 1
+      return true
     end,
   }
   ns.play = function()
     played = played + 1
   end
   _G.VocUI_CompartmentClick("VocUI", "LeftButton")
-  check("compartment click opens settings", opened == 1 and played == 1)
+  check("compartment click toggles the window", toggled == 1 and played == 1)
   local tip = { lines = {} }
   _G.GameTooltip = {
     SetOwner = function(_, owner, anchor)
@@ -676,97 +615,23 @@ do
   local live = ns.config.Section("demo", { enabled = true, label = "x" })
   check("wrong-typed keys reset to defaults", live.enabled == true and live.label == "x" and live.extra == 1)
 end
--- Settings.lua: future-area sections frame the native subgroups
+-- Settings.lua: the native tree is gone; areas are data for the window
 do
-  local pages = {}
-  _G.Settings = {
-    RegisterVerticalLayoutCategory = function(n)
-      return {
-        name = n,
-        GetID = function()
-          return 7
-        end,
-      }
-    end,
-    RegisterAddOnCategory = function() end,
-    RegisterVerticalLayoutSubcategory = function(cat, name)
-      local page = { name = name, parent = cat }
-      pages[#pages + 1] = page
-      return page
-    end,
-  }
-  local notes = {}
-  _G.SettingsPanel = {
-    GetLayout = function(_, page)
-      return {
-        AddInitializer = function(_, init)
-          notes[page] = notes[page] or {}
-          notes[page][#notes[page] + 1] = init
-        end,
-      }
-    end,
-  }
-  _G.CreateSettingsListSectionHeaderInitializer = function(text)
-    return text
-  end
   local ns = loadCore()
-  ns.db = {}
-  check("section pages read nil before init", ns.settings.SectionPage("Interface") == nil)
-  ns.settings.Init()
-  check("five future-area sections", #pages == 5)
-  local names = {}
-  for _, p in ipairs(pages) do
-    names[#names + 1] = p.name
+  check("no section pages", ns.settings.SectionPage == nil)
+  check("no sub-page helper", ns.settings.AddSubPage == nil)
+  check("no native page builder", ns.settings.BuildPage == nil and ns.settings.BuildModulePage == nil)
+  check("no dropdown factory", ns.settings.DropdownOptions == nil)
+  local names, jobs = {}, true
+  for _, area in ipairs(ns.settings.SECTIONS) do
+    names[#names + 1] = area.name
+    jobs = jobs and type(area.job) == "string"
   end
   check(
-    "sections mirror the native subgroups",
+    "five areas frame the native subgroups",
     table.concat(names, "|") == "Interface|Action Bars|Combat|Social|Nameplates"
   )
-  local first = ns.settings.SectionPage("Interface")
-  check("section pages are retrievable", first ~= nil and notes[first][1] == "Chrome, panels, and readout placement")
-  check(
-    "blank sections hold the future",
-    notes[first][2] == "Nothing here yet: this page holds the area's future options"
-  )
-  check("unknown sections read nil", ns.settings.SectionPage("Bogus") == nil and ns.settings.SectionPage(nil) == nil)
-  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
-end
-
--- Settings.lua: sections need the subcategory API, silence without it
-do
-  local headers = {}
-  _G.Settings = {
-    RegisterVerticalLayoutCategory = function(n)
-      return {
-        name = n,
-        GetID = function()
-          return 7
-        end,
-      }
-    end,
-    RegisterAddOnCategory = function() end,
-  }
-  _G.SettingsPanel = {
-    GetLayout = function()
-      return {
-        AddInitializer = function(_, init)
-          headers[#headers + 1] = init
-        end,
-      }
-    end,
-  }
-  _G.CreateSettingsListSectionHeaderInitializer = function(text)
-    return text
-  end
-  local ns = loadCore()
-  ns.db = {}
-  ns.settings.Init()
-  check("sections skip without the subcategory API", ns.settings.SectionPage("Combat") == nil)
-  check(
-    "empty note survives the sections",
-    headers[1] == "No modules installed yet: modules add their own sections here"
-  )
-  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
+  check("every area carries its job", jobs)
 end
 -- Drawer module: a macro directive becomes a flyout action list
 local DRAWER = {
@@ -930,126 +795,31 @@ do
   check("drawer registers its descriptor", found ~= nil and found.title == "Drawer")
   check("drawer lives on action bars", found ~= nil and found.section == "Action Bars")
   check("drawer defaults on", found ~= nil and found.default == true)
+  check("drawer exposes window hooks", type(found.State) == "function" and type(found.Options) == "function")
 end
 
--- Drawer settings: VocUI > Action Bars > Drawer, five rows on the module page
+-- Drawer options: data for the window screen, five live rows
 do
-  local notes = {}
-  _G.Settings = {
-    RegisterVerticalLayoutCategory = function(n)
-      return {
-        name = n,
-        GetID = function()
-          return 7
-        end,
-      }
-    end,
-    RegisterAddOnCategory = function() end,
-    RegisterVerticalLayoutSubcategory = function(parent, n)
-      return { name = n, parent = parent }
-    end,
-    RegisterAddOnSetting = function(page, variable, key, tbl, vtype, label, default)
-      local s = { page = page, key = key, vtype = vtype }
-      s.SetValueChangedCallback = function(_, fn)
-        s.callback = fn
-      end
-      return s
-    end,
-    CreateCheckbox = function()
-      return {}
-    end,
-  }
-  _G.SettingsPanel = {
-    GetLayout = function(_, page)
-      return {
-        AddInitializer = function(_, init)
-          notes[page] = notes[page] or {}
-          notes[page][#notes[page] + 1] = init
-        end,
-      }
-    end,
-  }
-  _G.CreateSettingsListSectionHeaderInitializer = function(text)
-    return text
-  end
   local ns = loadDrawer()
   ns.db = {}
-  local built = 0
-  local builtWith = nil
-  local fake = {
-    descriptor = { name = "fake", section = "Action Bars" },
-    opts = function()
-      return ns.config.Section("modules.fake", { enabled = true })
-    end,
-    defaults = { enabled = true },
-    OPTIONS = {
-      { key = "enabled", kind = "checkbox", label = "On", tooltip = "Toggle" },
-    },
-  }
-  ns.modules.Register({
-    name = "fake",
-    job = "x",
-    descriptor = fake.descriptor,
-    init = function() end,
-    BuildPanel = function(page)
-      builtWith = page
-      built = ns.settings.BuildModulePage(fake, page)
-    end,
-  })
-  local flatBuiltWith = nil
-  ns.modules.Register({
-    name = "drawer",
-    title = "Drawer",
-    section = "Action Bars",
-    init = function() end,
-    BuildPanel = function(page)
-      flatBuiltWith = page
-    end,
-  })
-  ns.settings.Init()
-  local section = ns.settings.SectionPage("Action Bars")
-  check("action bars section exists", section ~= nil and section.name == "Action Bars")
-  check(
-    "section modules nest under the section",
-    builtWith ~= section and builtWith.parent == section and builtWith.name == "fake" and built == 1
-  )
-  check(
-    "flat descriptors nest the same way",
-    flatBuiltWith ~= section and flatBuiltWith.parent == section and flatBuiltWith.name == "Drawer"
-  )
-  check("claimed sections drop the empty line", #notes[section] == 1)
-  local combatPage = ns.settings.SectionPage("Combat")
-  check("childless sections keep the empty line", #notes[combatPage] == 2)
-  ns.drawer.panelBuilt = nil
-  local drawerPage = _G.Settings.RegisterVerticalLayoutSubcategory(section, "Drawer")
-  local rows = ns.drawer.BuildPanel(drawerPage)
-  check("drawer builds five rows", rows == 5)
+  local rows = ns.drawer.BuildOptions()
+  ns.drawer.opts()
+  check("drawer builds six rows", #rows == 6)
+  check("first row is the enable toggle", rows[1].key == "enabled" and rows[1].kind == "checkbox")
+  check("second row heads the flyout group", rows[2].kind == "header")
   check(
     "drawer state nests under modules",
     ns.db.modules.drawer.enabled == true and ns.db.modules.drawer.closeAfterClick == true
   )
   ns.config.Set("modules.drawer", "singleRow", true)
   check("drawer options apply live", ns.drawer.opts().singleRow == true)
-  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
-end
-
--- Settings.AddSubPage: modules with several areas nest one child page
--- per area; anything unusable reads nil instead of erroring
-do
-  _G.Settings = {
-    RegisterVerticalLayoutSubcategory = function(parent, name)
-      return { name = name, parent = parent }
-    end,
-  }
-  local ns = loadCore()
-  local parent = { name = "Action Bars" }
-  local child = ns.settings.AddSubPage(parent, "Drawer")
-  check("sub pages hang off the given parent", child ~= nil and child.parent == parent)
-  check("sub pages refuse a missing parent", ns.settings.AddSubPage(nil, "Drawer") == nil)
-  check("sub pages refuse a bad name", ns.settings.AddSubPage(parent, nil) == nil)
-  _G.Settings = {}
-  check("sub pages degrade without the api", ns.settings.AddSubPage(parent, "Drawer") == nil)
-  _G.Settings = nil
+  local gated = true
+  for _, row in ipairs(rows) do
+    if row.kind == "checkbox" and row.key ~= "enabled" and (row.tooltip or "") == "" then
+      gated = false
+    end
+  end
+  check("gated rows name their gate", gated)
 end
 
 -- Drawer slash: refresh rebuilds, survey reports, typos teach
@@ -1247,6 +1017,30 @@ do
   check("consumables registers its descriptor", found ~= nil and found.title == "Auto Consumables")
   check("consumables lives on action bars", found ~= nil and found.section == "Action Bars")
   check("consumables defaults on", found ~= nil and found.default == true)
+  check(
+    "consumables exposes window hooks",
+    type(found.State) == "function" and type(found.Options) == "function" and type(found.OnAction) == "function"
+  )
+end
+
+do -- Consumables options: one flat screen, notes then headers
+  local ns = loadConsumables()
+  local rows = ns.consumables.BuildOptions()
+  check("screen opens with the enable toggle", rows[1].key == "enabled")
+  local kinds = {}
+  for _, row in ipairs(rows) do
+    if row.kind == "header" then
+      kinds[#kinds + 1] = row.label
+    end
+  end
+  check("one header per macro", table.concat(kinds, "|") == "AutoPotion|AutoManaPotion|AutoFood|AutoDrink|AutoBandage")
+  local plain = true
+  for _, row in ipairs(rows) do
+    if row.label ~= nil and row.label:find("_", 1, true) ~= nil then
+      plain = false
+    end
+  end
+  check("screen labels carry no underscores", plain)
 end
 
 do
@@ -1855,6 +1649,48 @@ do -- Show buttons speak through chat
     ns.consumables.Panel.show("mana", "AutoManaPotion")
   end)
   check("show lists the mana pick with its count", #lines == 1 and lines[1]:find("x3", 1, true) ~= nil)
+  _G.GetBuildInfo, _G.C_Item, _G.C_Spell = nil, nil, nil
+  _G.UnitClass, _G.UnitLevel = nil, nil
+end
+
+do -- Button actions land on the module, not in RowChanged
+  local ns = loadConsumables()
+  ns.db = {}
+  local said = {}
+  ns.say = function(text)
+    said[#said + 1] = text
+  end
+  _G.GetBuildInfo = function()
+    return "Forever", "1.60.1", "16001", 16001
+  end
+  _G.C_Item = {
+    GetItemCount = function(id)
+      if id == 13444 then
+        return 3
+      end
+      return 0
+    end,
+    GetItemInfo = function(id)
+      return "n", "l", 1, 5, 1
+    end,
+  }
+  _G.C_Spell = {}
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.UnitLevel = function()
+    return 80
+  end
+  ns.consumables.Scan.init()
+  local lines = capturePrint(function()
+    ns.consumables.OnAction("showMana")
+  end)
+  check(
+    "show actions list through chat",
+    #said == 1 and said[1] == "AutoManaPotion first" and #lines == 1 and lines[1]:find("x3", 1, true) ~= nil
+  )
+  local quiet = pcall(ns.consumables.OnAction, "bogus")
+  check("unknown actions stay silent", quiet == true and #said == 1)
   _G.GetBuildInfo, _G.C_Item, _G.C_Spell = nil, nil, nil
   _G.UnitClass, _G.UnitLevel = nil, nil
 end

@@ -14,6 +14,7 @@ globals = {
   "VocUIDB",
   "SLASH_VOCUI1", "SLASH_VOCUI2",
   "SlashCmdList",
+  "UISpecialFrames",
   "VocUI_CompartmentClick", "VocUI_CompartmentEnter", "VocUI_CompartmentLeave",
 }
 

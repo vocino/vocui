@@ -2,12 +2,12 @@ local _, ns = ...
 local slash = {}
 ns.slash = slash
 
--- Slash grammar: the bare command does the one main thing (open the
--- package settings; there is no window yet), `config` opens the panel,
--- `help` lists the rest, and anything unrecognized prints help instead
--- of acting, so a typo can never toggle anything.
+-- Slash grammar: the bare command does the one main thing (toggle the
+-- options window), `config` opens the game-menu bridge, `help` lists
+-- the rest, and anything unrecognized prints help instead of acting,
+-- so a typo can never toggle anything.
 ns.HELP = {
-  "/vui          open Settings > AddOns > VocUI",
+  "/vui          toggle the VocUI options window",
   "/vui config   open Settings > AddOns > VocUI",
   "/vui help     this list (/vocui works too)",
 }
@@ -34,7 +34,12 @@ end
 function slash.run(msg)
   local text = (msg or ""):lower()
   local cmd = text:match("^(%S*)") or ""
-  if cmd == "" or cmd == "config" then
+  if cmd == "" then
+    ns.play("open")
+    ns.window.Toggle()
+    return
+  end
+  if cmd == "config" then
     ns.play("open")
     ns.settings.Open()
     return

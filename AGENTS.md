@@ -113,22 +113,24 @@ The full contract is in `wiki/Principles.md`, "The module contract". The shape:
 - Init runs inside a protected call from the core loader; a module
   that fails its validity predicate is never initialized or listed.
 
-## Settings tree
+## Options window
 
-- The core registers the single parent category `VocUI` once, in
-  `core/Settings.lua`, with `Settings.RegisterVerticalLayoutCategory`.
-- Each module gets one subcategory page under that parent, named for
-  its job, via the core settings service
-  (`Settings.RegisterVerticalLayoutSubcategory`, verified ok on the
-  Forever branch 2026-11-03). A module never registers a top-level
-  category.
-- A module that belongs to a future area sets `section` in its descriptor and nests its own page under that area's section (see `settings.SectionPage`), so the tree reads VocUI, then the area, then the module. A module with no options still gets a page: its toggle and one line
-  saying what it does.
-- Options are declarative rows on the module's own page; changing one
-  applies live through the core store. A module with several option
-  groups hangs one sub-page per group beneath its own page through
-  the core settings service (`settings.AddSubPage`); Auto Consumables
-  sets the shape (explainer plus one page per macro).
+- VocUI keeps its own window (`core/Window.lua`), after the Leatrix
+  Plus shape: areas down the left, module rows on the right, one
+  option screen per module behind a chevron. `/vui`, the compartment,
+  and the game-menu bridge (`Settings > AddOns > VocUI`, a single
+  opener in `core/Settings.lua`) all toggle it. Nothing nests in
+  Blizzard Settings.
+- A module sets `section` in its descriptor and lists its row on that
+  area's screen. A module with no options still gets its row: its
+  toggle and one line saying what it does.
+- Options are declarative rows on the module's own screen (checkbox,
+  header, note, button); changing one applies live through the core
+  store. A module with several option groups hangs headers between
+  the groups on its one screen; Auto Consumables sets the shape
+  (explainer notes, then one header per macro).
+- Descriptors expose the window contract: `State`, `Options`,
+  `RowChanged`, and `OnAction` for button rows (see `core/Modules.lua`).
 
 ## Adding a module
 
@@ -144,10 +146,11 @@ step does not fit the module, extend this list in the same commit.
    not exist yet, extract it and migrate the older module to it.
 2. Add the module's files to `VocUI.toc`, after the core block, in
    alphabetical order by folder, descriptor first within the folder.
-3. Give the module its settings page through the core settings
-   service (see Settings tree). Declare its options as data,
-   conforming to the settings standard (wiki/Craft.md, "Settings
-   panels") from landing.
+3. Give the module its window screen through the descriptor
+   contract (see Options window): `section`, `State`, `Options`,
+   `RowChanged`, and `OnAction` where buttons act. Declare its options
+   as data, conforming to the settings standard (wiki/Craft.md,
+   "Settings panels") from landing.
 4. Keep its state under `VocUIDB.modules.<job>` and nowhere else.
 5. Add headless tests for its logic in `tests/`; run
    `lua tests/run.lua`, `luacheck .`, and

@@ -1,12 +1,12 @@
 local name, ns = ...
 
 -- Addon compartment: the toc names these three globals. The click does
--- what the bare slash does (open the package settings); hover follows
+-- what the bare slash does (toggle the options window); hover follows
 -- the tooltip contract: gold title, one line naming the job, one muted
 -- line teaching the slash command.
 function VocUI_CompartmentClick(_, _)
   ns.play("open")
-  ns.settings.Open()
+  ns.window.Toggle()
 end
 
 function VocUI_CompartmentEnter(_, button)
