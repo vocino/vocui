@@ -2,7 +2,7 @@ local _, ns = ...
 local consumables = {}
 ns.consumables = consumables
 
--- Auto Consumables: General Macros that always use the best available
+-- Consumables: General Macros that always use the best available
 -- item or spell in the player's bags. The player presses the key; the
 -- module keeps the macro text. Five macros: AutoPotion, AutoManaPotion,
 -- AutoFood, AutoDrink, AutoBandage. Options live on the module's own
@@ -76,7 +76,7 @@ end
 
 consumables.descriptor = {
   name = "consumables",
-  title = "Auto Consumables",
+  title = "Consumables",
   job = "Best-item macros for potions, mana, food, drink, and bandages",
   default = true,
   section = "Action Bars",

@@ -96,7 +96,7 @@ The scaffold holds its first module again:
   its own page under VocUI, and `/vui drawer` refreshes and surveys
   from the slash line. Each new module lands per "Adding a module" with
   its Status entry here.
-- **Auto Consumables** (`modules/consumables/`): five General Macros
+- **Consumables** (`modules/consumables/`): five General Macros
   (AutoPotion, AutoManaPotion, AutoFood, AutoDrink, AutoBandage) that
   always use the best available item or spell in the player's bags. The
   player presses the key; the module rewrites the macro text. Its

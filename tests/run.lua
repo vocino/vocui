@@ -1119,7 +1119,7 @@ do
       found = mod
     end
   end
-  check("consumables registers its descriptor", found ~= nil and found.title == "Auto Consumables")
+  check("consumables registers its descriptor", found ~= nil and found.title == "Consumables")
   check("consumables lives on action bars", found ~= nil and found.section == "Action Bars")
   check("consumables defaults on", found ~= nil and found.default == true)
 end
