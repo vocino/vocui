@@ -1,11 +1,11 @@
 local _, ns = ...
 local drawer = ns.drawer
 
--- The drawer's options are data for its window screen: an enable
--- toggle, a header, four gated checkboxes. Changing one applies at
--- once through the store; RowChanged rebuilds the drawers, never a
--- reload. Gated rows name their gate in the tooltip, so a dimmed row
--- still explains itself.
+-- The drawer's options live on its own page nested under Action Bars:
+-- an enable toggle, a header, four gated checkboxes. Changing one
+-- applies at once through the store; RowChanged rebuilds the drawers,
+-- never a reload. Gated rows name their gate in the tooltip, so a dimmed
+-- row still explains itself.
 
 drawer.OPTIONS = {
   {
@@ -52,8 +52,8 @@ function drawer.RowChanged(key)
   end
 end
 
-function drawer.BuildOptions()
-  return drawer.OPTIONS
+function drawer.BuildPanel(page)
+  return ns.settings.BuildModulePage(drawer, page)
 end
 
 function drawer.init()

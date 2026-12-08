@@ -18,7 +18,6 @@ core/Sounds.lua
 core/Config.lua
 core/Modules.lua
 core/Settings.lua
-core/Window.lua
 core/Slash.lua
 core/Main.lua
 modules/consumables/Consumables.lua

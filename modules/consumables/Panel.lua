@@ -6,8 +6,8 @@ local Data = consumables.Data
 local Panel = {}
 consumables.Panel = Panel
 
--- One flat option screen: explainer notes, then one header plus rows
--- per macro. Each section holds its toggle rows and a show button
+-- Six sub-pages under the module's Action Bars page: an explainer plus one
+-- page per macro. Each page holds its toggle rows and a show button
 -- that lists what the macro will use, with icons, in chat.
 
 local function sayLines(header, lines)
@@ -75,39 +75,70 @@ local function buttonRow(label, tooltip, action)
   return { kind = "button", label = label, tooltip = tooltip, action = action }
 end
 
--- One flat screen for the window: the explainer as note rows, then
--- one header plus rows per macro. Headers separate the groups; the
--- window owns the only chrome.
-function Panel.optionRows()
+function Panel.buildInto(page, rows, tag)
+  local opts = consumables.opts()
+  return ns.settings.BuildPage(
+    page,
+    "VocUI_consumables_" .. tag .. "_",
+    opts,
+    consumables.defaults,
+    rows,
+    opts.enabled,
+    function(key)
+      consumables.RowChanged(key)
+    end
+  )
+end
+
+function Panel.build(page)
   local version = Scan.version()
   if version == nil then
     version = "forever"
   end
-  local rows = {
+  local built = Panel.buildInto(page, {
     {
       key = "enabled",
       kind = "checkbox",
       label = "Enable consumables",
       tooltip = "Keep the five auto macros on the best available item or spell",
     },
-  }
-  for _, line in ipairs(Panel.infoLines()) do
-    rows[#rows + 1] = { kind = "note", label = line }
-  end
-  local sections = {
-    { label = "AutoPotion", rows = Panel.potionRows(version) },
-    { label = "AutoManaPotion", rows = Panel.manaRows() },
-    { label = "AutoFood", rows = Panel.foodRows() },
-    { label = "AutoDrink", rows = Panel.drinkRows() },
-    { label = "AutoBandage", rows = Panel.bandageRows() },
-  }
-  for _, section in ipairs(sections) do
-    rows[#rows + 1] = { kind = "header", label = section.label }
-    for _, row in ipairs(section.rows) do
-      rows[#rows + 1] = row
+  }, "main")
+  local sub = ns.settings.AddSubPage
+  local info = sub ~= nil and sub(page, "Info") or nil
+  local potion = sub ~= nil and sub(page, "AutoPotion") or nil
+  local mana = sub ~= nil and sub(page, "AutoManaPotion") or nil
+  local food = sub ~= nil and sub(page, "AutoFood") or nil
+  local drink = sub ~= nil and sub(page, "AutoDrink") or nil
+  local bandage = sub ~= nil and sub(page, "AutoBandage") or nil
+  if info == nil or potion == nil or mana == nil or food == nil or drink == nil or bandage == nil then
+    if ns.settings.AddNote ~= nil then
+      for _, line in ipairs(Panel.infoLines()) do
+        ns.settings.AddNote(page, line)
+      end
     end
+    local sections = {
+      { label = "AutoPotion", rows = Panel.potionRows(version), tag = "fallback-potion" },
+      { label = "AutoManaPotion", rows = Panel.manaRows(), tag = "fallback-mana" },
+      { label = "AutoFood", rows = Panel.foodRows(), tag = "fallback-food" },
+      { label = "AutoDrink", rows = Panel.drinkRows(), tag = "fallback-drink" },
+      { label = "AutoBandage", rows = Panel.bandageRows(), tag = "fallback-bandage" },
+    }
+    for _, section in ipairs(sections) do
+      local rows = { { kind = "header", label = section.label } }
+      for _, row in ipairs(section.rows) do
+        rows[#rows + 1] = row
+      end
+      built = built + Panel.buildInto(page, rows, section.tag)
+    end
+    return built
   end
-  return rows
+  Panel.buildInfo(info)
+  Panel.buildPotion(potion, version)
+  Panel.buildMana(mana)
+  Panel.buildFood(food)
+  Panel.buildDrink(drink)
+  Panel.buildBandage(bandage)
+  return built
 end
 
 function Panel.infoLines()
@@ -115,6 +146,16 @@ function Panel.infoLines()
     "Auto Consumables keeps five General Macros on the best available item or spell in your bags. You press the key; the module rewrites the macro.",
     "Macros update on login, reload, bag changes, talent and equipment changes, and after combat. Leave a macro slot free; with MegaMacro installed, matching Global macros update instead.",
   }
+end
+
+function Panel.buildInfo(page)
+  if ns.settings.AddNote == nil then
+    return 0
+  end
+  for _, text in ipairs(Panel.infoLines()) do
+    ns.settings.AddNote(page, text)
+  end
+  return #Panel.infoLines()
 end
 
 function Panel.potionRows(version)
@@ -165,6 +206,10 @@ function Panel.potionRows(version)
   return rows
 end
 
+function Panel.buildPotion(page, version)
+  return Panel.buildInto(page, Panel.potionRows(version), "potion")
+end
+
 function Panel.manaRows()
   return {
     {
@@ -175,6 +220,10 @@ function Panel.manaRows()
     },
     buttonRow("Show", "List the mana potion that will be used", "showMana"),
   }
+end
+
+function Panel.buildMana(page)
+  return Panel.buildInto(page, Panel.manaRows(), "mana")
 end
 
 function Panel.foodRows()
@@ -189,6 +238,10 @@ function Panel.foodRows()
   }
 end
 
+function Panel.buildFood(page)
+  return Panel.buildInto(page, Panel.foodRows(), "food")
+end
+
 function Panel.drinkRows()
   return {
     {
@@ -201,34 +254,36 @@ function Panel.drinkRows()
   }
 end
 
+function Panel.buildDrink(page)
+  return Panel.buildInto(page, Panel.drinkRows(), "drink")
+end
+
 function Panel.bandageRows()
   return {
     buttonRow("Show", "List the bandage that will be used", "showBandage"),
   }
 end
 
-function consumables.BuildOptions()
-  return Panel.optionRows()
+function Panel.buildBandage(page)
+  return Panel.buildInto(page, Panel.bandageRows(), "bandage")
 end
 
--- Button presses land here with the row's action string; value flips
--- stay in RowChanged.
-function consumables.OnAction(action)
-  if action == "showPotion" then
-    Panel.show("potion", "AutoPotion")
-  elseif action == "showMana" then
-    Panel.show("mana", "AutoManaPotion")
-  elseif action == "showFood" then
-    Panel.show("food", "AutoFood")
-  elseif action == "showDrink" then
-    Panel.show("drink", "AutoDrink")
-  elseif action == "showBandage" then
-    Panel.show("bandage", "AutoBandage")
-  end
+function consumables.BuildPanel(page)
+  return Panel.build(page)
 end
 
 function consumables.RowChanged(key)
-  if key == "enabled" then
+  if key == "showPotion" then
+    Panel.show("potion", "AutoPotion")
+  elseif key == "showMana" then
+    Panel.show("mana", "AutoManaPotion")
+  elseif key == "showFood" then
+    Panel.show("food", "AutoFood")
+  elseif key == "showDrink" then
+    Panel.show("drink", "AutoDrink")
+  elseif key == "showBandage" then
+    Panel.show("bandage", "AutoBandage")
+  elseif key == "enabled" then
     Scan.setEnabled(consumables.opts().enabled)
   else
     Scan.applyOptions()

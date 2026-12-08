@@ -10,16 +10,8 @@ ns.modules = modules
 --               in the current situation stays hidden, never broken.
 --               Name it for the flavor (IsAvailableBank), with a
 --               comment giving the reason.
---   State       the live opts table; the window reads enabled from it
---               and writes the enable toggle back into it.
---   Defaults    the defaults table, same shape as State.
---   Options     optional option-row builder for the module's own
---               screen in the window (checkbox, header, note, button
---               rows); no builder means no screen and no chevron.
---   RowChanged  optional change callback; the window calls it with the
---               flipped key after writing state.
---   OnAction    optional button dispatcher; the window calls it with a
---               button row's action string.
+--   BuildPanel  optional Settings page builder; the core hands it the
+--               module's own subcategory page under the package category.
 --   Slash       optional subcommand handler for "/vui <name> ...".
 -- Registering never errors: an invalid descriptor waits for InitAll
 -- and is reported there, so one broken module file can never break

@@ -6,8 +6,8 @@ ns.drawer = drawer
 -- contract. A macro carrying #vui:drawer (or the legacy #plumber:drawer
 -- from the addon this replaces) pops a secure flyout of buttons, one
 -- per #/command line: spells, items, mounts, pets, macros, professions.
--- Options live on the module's own window screen; the area row carries
--- the enable toggle and a chevron to it.
+-- Options live on the Action Bars section page; there is no page of
+-- its own.
 
 drawer.SECTION = "modules.drawer"
 
@@ -36,17 +36,8 @@ drawer.descriptor = {
   init = function()
     drawer.init()
   end,
-  State = function()
-    return drawer.opts()
-  end,
-  Defaults = function()
-    return drawer.defaults
-  end,
-  Options = function()
-    return drawer.BuildOptions()
-  end,
-  RowChanged = function(key)
-    drawer.RowChanged(key)
+  BuildPanel = function(page)
+    drawer.BuildPanel(page)
   end,
   Slash = function(rest)
     drawer.Slash(rest)

@@ -92,17 +92,16 @@ The scaffold holds its first module again:
 - **Drawer** (`modules/drawer/`): flyout drawers from macro directives.
   A macro carrying `#vui:drawer` (or the legacy `#plumber:drawer`) pops
   a secure flyout, one button per `#/command` line: spells, items, mounts,
-  pets, profession spells, and plain macros. Its options live on its
-  own window screen under Action Bars, and `/vui drawer` refreshes
-  and surveys from the slash line. Each new module lands per "Adding a module" with
+  pets, profession spells, and plain macros. Its options live on the
+  Action Bars settings page, and `/vui drawer` refreshes and surveys
+  from the slash line. Each new module lands per "Adding a module" with
   its Status entry here.
 - **Auto Consumables** (`modules/consumables/`): five General Macros
   (AutoPotion, AutoManaPotion, AutoFood, AutoDrink, AutoBandage) that
   always use the best available item or spell in the player's bags. The
   player presses the key; the module rewrites the macro text. Its
-  options live on its own window screen under Action Bars: explainer
-  notes plus one header per macro, each with a Show button that lists
-  the pick in chat.
+  options live on the Action Bars settings page: an explainer plus one page
+  per macro, each with a Show button that lists the pick in chat.
 
 From here the package grows the way it was designed to: a module at
 a time, added while playing, each
