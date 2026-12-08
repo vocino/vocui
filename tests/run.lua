@@ -1177,7 +1177,6 @@ end
 
 local function stubCtx(ns, over)
   local ctx = {
-    version = "forever",
     counts = {},
     known = {},
     minLevel = {},
@@ -1185,7 +1184,6 @@ local function stubCtx(ns, over)
     firstAid = 300,
     battleground = nil,
     mapID = nil,
-    isRetail = false,
     faction = nil,
     rapidRegenKnown = false,
     spellName = function(id)
@@ -1235,51 +1233,15 @@ end
 do
   local ns = loadConsumables()
   local Data = ns.consumables.Data
-  check("forever pots lead with major", Data.pots.forever[1].id == 13446)
-  check("retail pots lead with silvermoon", Data.pots.retail[1].id == 271884)
-  check("stub versions stay empty", #Data.pots.classic == 0 and #Data.mana.tbc == 0)
-  check("healthstones strongest first", Data.healthstones.forever[1] == 19013)
-  check("retail healthstones listed", #Data.healthstones.retail == 2 and Data.healthstones.retail[1] == 5512)
-  check("delight is retail only", #Data.delight.forever == 0 and #Data.delight.retail == 5)
-  check("delight serum first", Data.delight.retail[1].id == 241306)
-  check(
-    "talents name the cooldown spells",
-    Data.talents.retail[238100].spell == 19236 and Data.talents.retail[238100].seconds == 20
-  )
-  local hasGroup = false
-  for _, entry in ipairs(Data.spells.retail) do
-    if entry.key == "spell_naaru" and #entry.ids == 9 then
-      hasGroup = true
-    end
-  end
-  check("naaru rides one entry", hasGroup)
+  check("pots lead with major", Data.pots[1].id == 13446)
+  check("healthstones strongest first", Data.healthstones[1] == 19013)
   local ranks = 0
-  for _, entry in ipairs(Data.spells.forever) do
+  for _, entry in ipairs(Data.spells) do
     if entry.id == 19236 and entry.ranks ~= nil then
       ranks = #entry.ranks
     end
   end
   check("desperate prayer ranks travel", ranks == 7)
-end
-
-do
-  local ns = loadConsumables()
-  _G.GetBuildInfo = function()
-    return "Forever", "1.60.1", "16001", 16001
-  end
-  check("forever detected by toc", ns.consumables.Data.version() == "forever")
-  _G.GetBuildInfo = nil
-  _G.WOW_PROJECT_ID = nil
-  check("unknown client reads nil", ns.consumables.Data.version() == nil)
-  _G.GetBuildInfo = function()
-    return "Retail", "11.2.7", "64055", 64055
-  end
-  _G.WOW_PROJECT_ID = 1
-  _G.WOW_PROJECT_MAINLINE = 1
-  check("retail detected by project", ns.consumables.Data.version() == "retail")
-  _G.GetBuildInfo = nil
-  _G.WOW_PROJECT_ID = nil
-  _G.WOW_PROJECT_MAINLINE = nil
 end
 
 do
@@ -1309,18 +1271,6 @@ do
   check("groups fall through to usable", picked ~= nil and picked.id == 929)
   local full = stubCtx(ns, { counts = { [268883] = 1, [929] = 2 } })
   check("groups prefer the fleeting tier", (Build.firstUsable(group, full) or {}).id == 268883)
-end
-
-do
-  local ns = loadConsumables()
-  local Build = ns.consumables.Build
-  local ctx = stubCtx(ns, { version = "retail", counts = { [191371] = 1, [207041] = 1, [13446] = 1 } })
-  local picks = Build.potions(ctx)
-  local kept = {}
-  for _, e in ipairs(picks) do
-    kept[e.id] = true
-  end
-  check("withering never counts", kept[191371] == nil and kept[207041] == nil and kept[13446] ~= nil)
 end
 
 do
@@ -1358,21 +1308,15 @@ do
   local ns = loadConsumables()
   local Build = ns.consumables.Build
   local ctx = stubCtx(ns, {
-    version = "retail",
-    isRetail = true,
-    counts = { [5512] = 2, [271884] = 5 },
+    counts = { [19013] = 2, [13446] = 5 },
     minLevel = {},
-    known = { [385899] = true },
+    known = {},
     spellName = function(id)
-      if id == 385899 then
-        return "Soulburn"
-      end
       return nil
     end,
   })
   local text = Build.macroText("potion", ctx)
-  check("no soulburn opener, ever", text:find("/cast %[combat%]", 1) == nil)
-  check("stones still lead on retail", text:find("item:5512, item:271884", 1, true) ~= nil)
+  check("stones lead the potion order", text:find("item:19013, item:13446", 1, true) ~= nil)
 end
 
 do
@@ -1673,16 +1617,14 @@ do
   local ns = loadConsumables()
   local Build = ns.consumables.Build
   local base = stubCtx(ns, {
-    version = "retail",
-    isRetail = true,
-    counts = { [5512] = 2, [271884] = 5 },
+    counts = { [19013] = 2, [13446] = 5 },
     known = {},
     spellName = function(id)
       return nil
     end,
   })
   local text = Build.macroText("potion", base)
-  check("healthstones lead with plain reset", text:find("reset=combat item:5512", 1, true) ~= nil)
+  check("healthstones lead with plain reset", text:find("reset=combat item:19013", 1, true) ~= nil)
   local bg = stubCtx(ns, { counts = { [17348] = 1, [13446] = 1 }, battleground = "pvp" })
   check(
     "battleground draughts lead in pvp",

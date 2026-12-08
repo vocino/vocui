@@ -26,8 +26,8 @@ local function combat()
   return type(InCombatLockdown) == "function" and InCombatLockdown()
 end
 
--- Guarded registration: ADDON_LOADED names only fire where the client
--- knows them, so unknown versions never error at boot.
+-- Guarded registration: event names only fire where the client knows
+-- them, so an unknown name never errors at boot.
 local function validEvent(event)
   if type(C_EventUtils) == "table" and type(C_EventUtils.IsEventValid) == "function" then
     local ok, valid = pcall(C_EventUtils.IsEventValid, event)
@@ -48,10 +48,6 @@ local function unreg(event)
   if frame ~= nil and validEvent(event) then
     frame:UnregisterEvent(event)
   end
-end
-
-function Scan.version()
-  return Data.version()
 end
 
 local function detectPlayer()
@@ -140,7 +136,7 @@ function Scan.itemLevels(ids)
   return out, missing
 end
 
-local function allItemIds(version)
+local function allItemIds()
   local seen = {}
   local ids = {}
   local function add(list)
@@ -163,14 +159,12 @@ local function allItemIds(version)
       walk(entry)
     end
   end
-  local lists = Data.lists(version)
-  add(lists.pots)
-  add(lists.mana)
-  add(lists.food)
-  add(lists.drink)
-  add(lists.bandages)
-  add(lists.delight)
-  for _, id in ipairs(Data.healthstones[version] or {}) do
+  add(Data.pots)
+  add(Data.mana)
+  add(Data.food)
+  add(Data.drink)
+  add(Data.bandages)
+  for _, id in ipairs(Data.healthstones) do
     if not seen[id] then
       seen[id] = true
       ids[#ids + 1] = id
@@ -228,11 +222,12 @@ Scan.spellIcon = spellIcon
 Scan.itemName = itemName
 Scan.itemIcon = itemIcon
 
-function Scan.context(version)
-  local counts = Scan.counts(allItemIds(version))
-  local levels = Scan.itemLevels(allItemIds(version))
+function Scan.context()
+  local itemIds = allItemIds()
+  local counts = Scan.counts(itemIds)
+  local levels = Scan.itemLevels(itemIds)
   local known = {}
-  for _, entry in ipairs((Data.spells[version] or {})) do
+  for _, entry in ipairs(Data.spells) do
     local ids = entry.ids or (entry.id and { entry.id } or {})
     for _, id in ipairs(ids) do
       if Scan.isKnown(id) then
@@ -267,7 +262,6 @@ function Scan.context(version)
     end
   end
   local ctx = {
-    version = version,
     counts = counts,
     known = known,
     minLevel = levels,
@@ -276,7 +270,6 @@ function Scan.context(version)
     firstAid = firstAidKnown and firstAidRank or nil,
     battleground = battleground,
     mapID = mapID,
-    isRetail = version == "retail",
     faction = nil,
     rapidRegenKnown = Scan.isKnown(Data.rapidRegen) == true,
     spellName = spellName,
@@ -289,9 +282,6 @@ function Scan.context(version)
     if ok and type(faction) == "string" then
       ctx.faction = faction
     end
-  end
-  if version == "retail" and inInstance and (instanceType == "pvp" or instanceType == "arena") then
-    ctx.instancedPvP = true
   end
   return ctx
 end
@@ -408,8 +398,7 @@ function Scan.refresh()
     return false
   end
   deferred = false
-  local version = Scan.version()
-  local ctx = Scan.context(version)
+  local ctx = Scan.context()
   local kinds =
     { potion = "AutoPotion", mana = "AutoManaPotion", food = "AutoFood", drink = "AutoDrink", bandage = "AutoBandage" }
   local icons = { potion = 134400, mana = 134400, food = 134400, drink = 134400, bandage = 134400 }
@@ -437,7 +426,6 @@ function Scan.setEnabled(on)
     "PLAYER_EQUIPMENT_CHANGED",
     "GET_ITEM_INFO_RECEIVED",
     "ZONE_CHANGED_NEW_AREA",
-    "TRAIT_CONFIG_UPDATED",
     "LEARNED_SPELL_IN_SKILL_LINE",
     "SKILL_LINES_CHANGED",
     "ADDON_LOADED",

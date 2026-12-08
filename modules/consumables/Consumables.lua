@@ -8,7 +8,7 @@ ns.consumables = consumables
 -- AutoFood, AutoDrink, AutoBandage. The master toggle lives on the
 -- Action Bars section page; everything else is baked in: Well Fed
 -- first for food, every known heal in the potion order, rejuvenation
--- and delight counted, withering and the Retail extras left out.
+-- counted.
 
 consumables.SECTION = "modules.consumables"
 consumables.MACROS = { "AutoPotion", "AutoManaPotion", "AutoFood", "AutoDrink", "AutoBandage" }
