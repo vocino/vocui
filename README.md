@@ -100,7 +100,7 @@ The scaffold holds its first module again:
   (AutoPotion, AutoManaPotion, AutoFood, AutoDrink, AutoBandage) that
   always use the best available item or spell in the player's bags. The
   player presses the key; the module rewrites the macro text. Its
-  options live on the Combat settings page: an explainer plus one page
+  options live on the Action Bars settings page: an explainer plus one page
   per macro, each with a Show button that lists the pick in chat.
 
 From here the package grows the way it was designed to: a module at

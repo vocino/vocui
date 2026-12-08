@@ -1166,7 +1166,7 @@ do
   _G.hooksecurefunc, _G.MacroFrame_LoadUI = nil, nil
 end
 
--- Consumables: descriptor registers on Combat, defaults present
+-- Consumables: descriptor registers on Action Bars, defaults present
 local CONSUMABLES = {
   "modules/consumables/Consumables.lua",
   "modules/consumables/Data.lua",
@@ -1245,7 +1245,7 @@ do
     end
   end
   check("consumables registers its descriptor", found ~= nil and found.title == "Auto Consumables")
-  check("consumables lives on combat", found ~= nil and found.section == "Combat")
+  check("consumables lives on action bars", found ~= nil and found.section == "Action Bars")
   check("consumables defaults on", found ~= nil and found.default == true)
 end
 

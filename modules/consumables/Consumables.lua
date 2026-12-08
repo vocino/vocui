@@ -6,7 +6,7 @@ ns.consumables = consumables
 -- item or spell in the player's bags. The player presses the key; the
 -- module keeps the macro text. Five macros: AutoPotion, AutoManaPotion,
 -- AutoFood, AutoDrink, AutoBandage. Options live on six sub-pages
--- under the module's Combat page: one explainer plus one per macro.
+-- under the module's Action Bars page: one explainer plus one per macro.
 
 consumables.SECTION = "modules.consumables"
 consumables.MACROS = { "AutoPotion", "AutoManaPotion", "AutoFood", "AutoDrink", "AutoBandage" }
@@ -79,7 +79,7 @@ consumables.descriptor = {
   title = "Auto Consumables",
   job = "Best-item macros for potions, mana, food, drink, and bandages",
   default = true,
-  section = "Combat",
+  section = "Action Bars",
   init = function()
     consumables.init()
   end,

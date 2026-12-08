@@ -6,7 +6,7 @@ local Data = consumables.Data
 local Panel = {}
 consumables.Panel = Panel
 
--- Six sub-pages under the module's Combat page: an explainer plus one
+-- Six sub-pages under the module's Action Bars page: an explainer plus one
 -- page per macro. Each page holds its toggle rows and a show button
 -- that lists what the macro will use, with icons, in chat.
 
