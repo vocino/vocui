@@ -932,9 +932,9 @@ do
   check("drawer defaults on", found ~= nil and found.default == true)
 end
 
--- Drawer settings: six rows on the Action Bars section page
+-- Drawer settings: VocUI > Action Bars > Drawer, five rows on the module page
 do
-  local headers = {}
+  local notes = {}
   _G.Settings = {
     RegisterVerticalLayoutCategory = function(n)
       return {
@@ -963,7 +963,8 @@ do
     GetLayout = function(_, page)
       return {
         AddInitializer = function(_, init)
-          headers[#headers + 1] = init
+          notes[page] = notes[page] or {}
+          notes[page][#notes[page] + 1] = init
         end,
       }
     end,
@@ -1008,10 +1009,20 @@ do
   ns.settings.Init()
   local section = ns.settings.SectionPage("Action Bars")
   check("action bars section exists", section ~= nil and section.name == "Action Bars")
-  check("section modules build on the section", builtWith == section and built == 1)
-  check("flat descriptors route the same way", flatBuiltWith == section)
+  check(
+    "section modules nest under the section",
+    builtWith ~= section and builtWith.parent == section and builtWith.name == "fake" and built == 1
+  )
+  check(
+    "flat descriptors nest the same way",
+    flatBuiltWith ~= section and flatBuiltWith.parent == section and flatBuiltWith.name == "Drawer"
+  )
+  check("claimed sections drop the empty line", #notes[section] == 1)
+  local combatPage = ns.settings.SectionPage("Combat")
+  check("childless sections keep the empty line", #notes[combatPage] == 2)
   ns.drawer.panelBuilt = nil
-  local rows = ns.drawer.BuildPanel(section)
+  local drawerPage = _G.Settings.RegisterVerticalLayoutSubcategory(section, "Drawer")
+  local rows = ns.drawer.BuildPanel(drawerPage)
   check("drawer builds five rows", rows == 5)
   check(
     "drawer state nests under modules",

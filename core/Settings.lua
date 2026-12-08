@@ -49,16 +49,17 @@ settings.SECTIONS = {
 }
 local sectionPages = {}
 
--- One subcategory page under the parent, or nil when the client cannot
--- build one. Never errors; a missing API is never the package breaking.
-local function subcategory(title)
+-- One subcategory page under the given parent, or nil when the
+-- client cannot build one. Never errors; a missing API is never
+-- the package breaking.
+local function subcategory(parent, title)
   if type(Settings) ~= "table" then
     return nil
   end
   if type(Settings.RegisterVerticalLayoutSubcategory) ~= "function" then
     return nil
   end
-  local ok, page = pcall(Settings.RegisterVerticalLayoutSubcategory, category, title)
+  local ok, page = pcall(Settings.RegisterVerticalLayoutSubcategory, parent, title)
   if ok and type(page) == "table" then
     return page
   end
@@ -314,29 +315,39 @@ local function panelWanted(mod)
   return available and true or false
 end
 
--- The module's own page under the VocUI parent: a vertical-layout
--- subcategory named for the module's job (wiki/Principles.md #24). When
--- the subcategory API is missing the module builds on the parent page
--- instead, so the panel is never broken.
-local function modulePage(mod)
-  return subcategory(mod.title or mod.name) or category
+-- A module's own page: a vertical-layout subcategory named for the
+-- module's job (wiki/Principles.md #24), parented under its section
+-- or straight under VocUI. When the subcategory API is missing the
+-- module builds on the parent page instead, so the panel is never
+-- broken.
+local function modulePage(mod, parent)
+  return subcategory(parent or category, mod.title or mod.name) or category
 end
 
--- A module building on a future area gets that area's page; anything
--- else gets its own subcategory, falling back to the parent page.
--- Descriptors register directly, so the section lives on the module
--- itself or on its nested descriptor; either shape routes the same.
+-- Where a module lives in the tree: the section name from a
+-- directly-registered descriptor or a nested one, or nil for a
+-- top-level page straight under VocUI.
+local function sectionNameOf(mod)
+  if type(mod) ~= "table" then
+    return nil
+  end
+  if type(mod.descriptor) == "table" and type(mod.descriptor.section) == "string" then
+    return mod.descriptor.section
+  end
+  if type(mod.section) == "string" then
+    return mod.section
+  end
+  return nil
+end
+
+-- A module building on a future area nests its own page under that
+-- area's section; anything else hangs straight off VocUI.
 local function pageFor(mod)
-  if type(mod) == "table" then
-    local section = mod.section
-    if type(mod.descriptor) == "table" and type(mod.descriptor.section) == "string" then
-      section = mod.descriptor.section
-    end
-    if type(section) == "string" then
-      local page = settings.SectionPage(section)
-      if page ~= nil then
-        return page
-      end
+  local section = sectionNameOf(mod)
+  if section ~= nil then
+    local parent = settings.SectionPage(section)
+    if parent ~= nil then
+      return modulePage(mod, parent)
     end
   end
   return modulePage(mod)
@@ -364,12 +375,23 @@ function settings.Init()
   end
   category = Settings.RegisterVerticalLayoutCategory("VocUI")
   Settings.RegisterAddOnCategory(category)
+  local claimed = {}
+  for _, mod in ipairs(allModules()) do
+    if type(mod.BuildPanel) == "function" and panelWanted(mod) then
+      local section = sectionNameOf(mod)
+      if section ~= nil then
+        claimed[section] = true
+      end
+    end
+  end
   for _, section in ipairs(settings.SECTIONS) do
-    local page = subcategory(section.name)
+    local page = subcategory(category, section.name)
     if page ~= nil then
       sectionPages[section.name] = page
       settings.AddNote(page, section.job)
-      settings.AddNote(page, "Nothing here yet: this page holds the area's future options")
+      if not claimed[section.name] then
+        settings.AddNote(page, "Nothing here yet: this page holds the area's future options")
+      end
     end
   end
   local built = 0
