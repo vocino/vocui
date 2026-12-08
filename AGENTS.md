@@ -4,7 +4,7 @@
 
 - `VocUI.toc` - Forever client metadata (Interface 16001)
 - `core/` - loader, settings store and page builder, palette, sounds, chat, slash
-- `modules/` - one folder per module, descriptor first (empty scaffold: no modules yet)
+- `modules/` - one folder per module, descriptor first (`drawer/`, `consumables/`)
 - `tests/` - headless tests (`lua tests/run.lua`)
 - `wiki/` - the docs (ignored clone of `vocino/vocui.wiki.git`, the single source; see Wiki below)
 - `wiki/Home.md` - the wiki index: Principles, Craft, Coding, API pages, Toolchain, Gear, Log
@@ -61,7 +61,6 @@ sources remain the API authority. Read by task:
 - Before any commit: `lua tests/run.lua`, `luacheck .`,
   `wowlua_ls check . --severity warning`,
   `stylua --check core modules tests`, and
-  `bash checks/run-all.sh .` all pass.
   `bash checks/run-all.sh .` all pass.
 
 ## Wiki
@@ -139,7 +138,7 @@ step does not fit the module, extend this list in the same commit.
    anything, check `core/` and the other modules for an existing
    implementation of it; a second need promotes to core, never copies. Survey `core/`
    before writing logic: a need another module already met lives in
-   a core service (Principles #11) Ã¢â‚¬â€ use it, and if the service does
+   a core service (Principles #11) — use it, and if the service does
    not exist yet, extract it and migrate the older module to it.
 2. Add the module's files to `VocUI.toc`, after the core block, in
    alphabetical order by folder, descriptor first within the folder.

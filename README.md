@@ -1,112 +1,136 @@
 # VocUI
 
-A comprehensive addon package for World of Warcraft: Forever, built for
-one player and the way he actually plays. VocUI is not a suite for
-everyone. It is a personal instrument: one package, many small modules,
-every one of them there because it serves a real habit at the keyboard.
+One addon package for World of Warcraft: Forever. It gives you flyout
+drawers from macro directives plus five best-item consumable macros,
+under one settings tree and one slash command.
 
-It grows while he plays. There is no roadmap and no release train: when
-a session surfaces a need, a module gets built for it, and the package
-he logs into next week is a little more his than the one from the week
-before. This repository is that running record.
+Built for one player (a Troll Warlock and a Human Hunter, leveling
+first). MIT licensed: fork it freely. There is no support queue and no
+feature requests; if it fits your play, that is a bonus, not a promise.
 
-The constitution lives in the wiki ([Principles](https://github.com/vocino/vocui/wiki/Principles)).
-It defines the principles the code follows before any feature code
-exists, and it keeps defining them as the package grows. Features come
-later, one module at a time, and every module has to name the
-principles it serves. A feature that cannot name one does not ship.
-This README keeps the player profile and the package status; the
-[Charter](#charter) section below points at the wiki for everything else.
+| | |
+|---|---|
+| Client | Forever only (Interface `16001`); not retail |
+| Language | Lua 5.1, no deprecated globals |
+| Dependencies | None |
+| Saved data | `VocUIDB` |
+| Entry points | `/vui`, Settings > AddOns > VocUI |
+
+## Contents
+
+- [Install](#install)
+- [Use](#use)
+- [Modules](#modules)
+- [Compatibility](#compatibility)
+- [If you are not me](#if-you-are-not-me)
+- [The player](#the-player)
+- [Charter](#charter)
+- [Develop](#develop)
+- [License](#license)
+
+## Install
+
+1. Download the latest `VocUI-vX.Y.Z.zip` from
+   [releases](https://github.com/vocino/vocui/releases).
+2. Unzip it into your Forever client's `Interface/AddOns` folder so the
+   path ends in `Interface/AddOns/VocUI/VocUI.toc`.
+3. Log in, make sure VocUI is enabled on the AddOns list, then run:
+
+```text
+/vui
+```
+
+You see Settings > AddOns > VocUI. Flip a toggle and play; it applies
+live.
+
+## Use
+
+Run these in chat. `/vocui` works anywhere `/vui` does. A typo prints
+help instead of changing anything.
+
+| Command | What it does |
+|---|---|
+| `/vui` | Open Settings > AddOns > VocUI |
+| `/vui config` | Open Settings > AddOns > VocUI |
+| `/vui help` | List commands |
+| `/vui drawer refresh` | Rebuild every drawer now |
+| `/vui drawer survey` | List drawer macros and their buttons |
+
+Find each module's master toggle on the Action Bars page
+(Settings > AddOns > VocUI > Action Bars):
+
+| Toggle | Module | Default |
+|---|---|---|
+| Drawers | Drawer | On |
+| Auto Consumables | Consumables | On |
+
+## Modules
+
+| Module | What you get |
+|---|---|
+| Drawer (`modules/drawer/`) | A macro carrying `#vui:drawer` (legacy `#plumber:drawer` still works) pops a secure flyout, one button per `#/command` line: spells, items, mounts, pets, profession spells, plain macros. |
+| Consumables (`modules/consumables/`) | Five General Macros that always use the best available item or spell in your bags: AutoPotion, AutoManaPotion, AutoFood, AutoDrink, AutoBandage. You press the key; the module keeps the macro text. AutoFood prefers Well Fed food. |
+
+Each new module lands with its row in this table.
+
+## Compatibility
+
+| Fact | Value |
+|---|---|
+| Client | World of Warcraft: Forever only |
+| Interface | `16001` (see [VocUI.toc](VocUI.toc)) |
+| Lua | 5.1; headless tests also pass on 5.4 |
+| Dependencies | None |
+| SavedVariables | `VocUIDB`, state under `VocUIDB.modules.<id>` only |
+| Retail | Not designed for, tested on, or constrained by retail |
 
 ## If you are not me
 
-You are welcome here. The license is MIT; take it, use it, fork it. But
-know what you are looking at: an addon fitted to one person's setup,
-habits, keybinds, and taste, maintained for an audience of one. There is
-no support, no feature request queue, and no plan to reshape anything
-for another player's game. If it fits your play too, that is a happy
-accident, not a design goal.
-
-## What this is
-
-- One addon package for the Forever client only, installed as a single
-  folder, updated as a single release. Self-contained: its core, its
-  modules, its craft, and its rules all live in this repo and its
-  wiki, and it owes nothing to any other project.
-- A work in progress by design. It is never finished, because the play
-  it serves is never finished; it just keeps accumulating the modules
-  its player has needed so far.
-- A collection of independent modules under a small shared core. Each
-  module does one job. The package is comprehensive because the modules
-  add up, not because any module is big.
-- A living record of one player's play style, expressed as software:
-  leveling a small warband, professions as real systems, a guild and
-  community to show up for, appearances worth collecting, and a second
-  screen beside the game for planning.
-
-## What this is not
-
-- Not a retail addon. Nothing here is designed for, tested on, or
-  constrained by the retail client. If that ever changes, it changes as
-  a decision recorded in this file, not as a quiet port.
-- Not a public product. There is no audience to onboard, no
-  configuration owed to strangers, no localization, no feature ballot.
-  Defaults are tuned to one player's habits because there is one player.
-- Not a framework. No library stack, no plugin API for other authors,
-  no abstraction kept for a future that has not asked for it.
+You are welcome here, and the MIT license means you can take, use, and
+fork the code. Know what you are adopting: defaults tuned to one
+person's keybinds, habits, and taste, maintained for an audience of
+one. Nothing here onboards a stranger, localizes, or follows a ballot.
 
 ## The player
 
-The design target, stated plainly so modules can be judged against it:
+The design target, so you can judge whether a default fits you:
 
-- Forever is the game right now. Leveling comes first: a Troll Warlock
-  and a Human Hunter, professions trained as he goes, quests read and
-  routes followed with a guide addon in game and a planning site on the
-  second screen.
-- Play is deliberate and unhurried. Power matters, but so do the
-  collection, the guild, and the look of the character.
-- Attention is the scarce resource. Anything the package shows has to
-  earn its place in a glance, during play, without a manual.
+- Forever is the game right now. Leveling comes first, professions
+  trained along the way, quests read, routes followed with a guide
+  addon in game and a planning site on the second screen.
+- Play is deliberate and unhurried. Power matters; collection, guild,
+  and the look of the character matter too.
+- Attention is scarce. Anything shown during play must earn its glance
+  without a manual.
 
 ## Charter
 
-The 25 principles, the module contract, repository layout, and how
-the charter evolves live in the wiki:
-[Principles](https://github.com/vocino/vocui/wiki/Principles) (local
-copy: wiki/Principles.md). API in
-[API-Verification](https://github.com/vocino/vocui/wiki/API-Verification),
-style in [Craft](https://github.com/vocino/vocui/wiki/Craft) and
-[Coding](https://github.com/vocino/vocui/wiki/Coding), core decisions in
-[Principles](https://github.com/vocino/vocui/wiki/Principles), the modules in
-[Modules-Gear](https://github.com/vocino/vocui/wiki/Modules-Gear),
-[Modules-XP](https://github.com/vocino/vocui/wiki/Modules-XP), and
-[Modules-Vendor](https://github.com/vocino/vocui/wiki/Modules-Vendor). This README
-keeps the player's profile and the package status; for everything
-else, the wiki is the single source.
+The 25 principles, the module contract, and the layout live in the
+wiki: [Principles](https://github.com/vocino/vocui/wiki/Principles)
+(local copy `wiki/Principles.md`). Style lives in
+[Craft](https://github.com/vocino/vocui/wiki/Craft) and
+[Coding](https://github.com/vocino/vocui/wiki/Coding); API discipline in
+[API-Verification](https://github.com/vocino/vocui/wiki/API-Verification).
+This README keeps the player profile and the module list; for
+everything else, the wiki is the single source.
 
-## Status
+## Develop
 
-Principles first, on purpose. The core scaffolding is in place (loader,
-settings store, palette, sounds, chat, slash, and the headless test
-The scaffold holds its first module again:
-- **Drawer** (`modules/drawer/`): flyout drawers from macro directives.
-  A macro carrying `#vui:drawer` (or the legacy `#plumber:drawer`) pops
-  a secure flyout, one button per `#/command` line: spells, items, mounts,
-  pets, profession spells, and plain macros. Its Drawers toggle lives on
-  the Action Bars page under VocUI, and `/vui drawer` refreshes and surveys
-  from the slash line. Each new module lands per "Adding a module" with
-  its Status entry here.
-- **Consumables** (`modules/consumables/`): five General Macros
-  (AutoPotion, AutoManaPotion, AutoFood, AutoDrink, AutoBandage) that
-  always use the best available item or spell in the player's bags. The
-  player presses the key; the module rewrites the macro text. Its Auto
-  Consumables toggle lives on the Action Bars page under VocUI; Well Fed
-  food is always preferred for AutoFood.
+You add one module at a time, descriptor first. Read
+[AGENTS.md](AGENTS.md) before you touch code, then keep all five gates
+green:
 
-From here the package grows the way it was designed to: a module at
-a time, added while playing, each
-one recorded here when it lands.
+```sh
+lua tests/run.lua
+luacheck .
+wowlua_ls check . --severity warning
+stylua --check core modules tests
+bash checks/run-all.sh .
+```
 
----
+Run `bash tools/check-build.sh` before any code work: it tells you
+whether the targeted Forever build is still current.
 
-Built for Forever, for one player, by vocino.
+## License
+
+MIT. See [LICENSE](LICENSE).
