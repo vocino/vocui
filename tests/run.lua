@@ -1656,7 +1656,7 @@ do
   check("empty bandage stays bare", Build.macroText("bandage", bare) == "#showtooltip\n")
 end
 
-do -- Panel rows: plain labels, every toggle keyed
+do -- Panel rows: plain labels, every toggle keyed, every row tipped
   local ns = loadConsumables()
   local Panel = ns.consumables.Panel
   local builders = {
@@ -1666,7 +1666,7 @@ do -- Panel rows: plain labels, every toggle keyed
     Panel.drinkRows(),
     Panel.bandageRows(),
   }
-  local plain, keyed = true, true
+  local plain, keyed, tipped = true, true, true
   for _, rows in ipairs(builders) do
     for _, row in ipairs(rows) do
       if row.label ~= nil and row.label:find("_", 1, true) ~= nil then
@@ -1675,14 +1675,16 @@ do -- Panel rows: plain labels, every toggle keyed
       if row.kind == "checkbox" and row.key == nil then
         keyed = false
       end
+      if (row.kind == "checkbox" or row.kind == "button") and (row.tooltip or "") == "" then
+        tipped = false
+      end
     end
   end
   check("option labels carry no underscores", plain)
   check("every toggle has a key", keyed)
+  check("every row teaches through its tooltip", tipped)
   check("mana toggle reads plain", Panel.manaRows()[1].label == "Include rejuvenation potions")
   check("food toggle reads plain", Panel.foodRows()[1].label == "Include buff food")
-  local info = Panel.infoLines()
-  check("info explains the five macros", #info == 2 and info[1]:find("five General Macros", 1, true) ~= nil)
 end
 
 do -- Option flips apply without a client frame

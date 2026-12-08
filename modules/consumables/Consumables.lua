@@ -6,7 +6,7 @@ ns.consumables = consumables
 -- item or spell in the player's bags. The player presses the key; the
 -- module keeps the macro text. Five macros: AutoPotion, AutoManaPotion,
 -- AutoFood, AutoDrink, AutoBandage. Options live on the module's own
--- flat page: explainer notes, then one header plus rows per macro.
+-- flat page: one header plus rows per macro, tooltips teaching each row.
 
 consumables.SECTION = "modules.consumables"
 consumables.MACROS = { "AutoPotion", "AutoManaPotion", "AutoFood", "AutoDrink", "AutoBandage" }

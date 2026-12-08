@@ -6,9 +6,10 @@ local Data = consumables.Data
 local Panel = {}
 consumables.Panel = Panel
 
--- One flat page: explainer notes, then one header plus rows per
--- macro. Each section holds its toggle rows and a show button that
--- lists what the macro will use, with icons, in chat.
+-- One flat page: one header plus rows per macro. Each section
+-- holds its toggle rows and a show button that lists what the macro
+-- will use, with icons, in chat. Row tooltips teach the settings;
+-- no paragraph text on the page.
 
 local function sayLines(header, lines)
   ns.say(header)
@@ -106,11 +107,6 @@ function Panel.build(page)
       tooltip = "Keep the five auto macros on the best available item or spell",
     },
   }, "main")
-  if ns.settings.AddNote ~= nil then
-    for _, line in ipairs(Panel.infoLines()) do
-      ns.settings.AddNote(page, line)
-    end
-  end
   local sections = {
     { label = "AutoPotion", rows = Panel.potionRows(version), tag = "potion" },
     { label = "AutoManaPotion", rows = Panel.manaRows(), tag = "mana" },
@@ -126,13 +122,6 @@ function Panel.build(page)
     built = built + Panel.buildInto(page, rows, section.tag)
   end
   return built
-end
-
-function Panel.infoLines()
-  return {
-    "Auto Consumables keeps five General Macros on the best available item or spell in your bags. You press the key; the module rewrites the macro.",
-    "Macros update on login, reload, bag changes, talent and equipment changes, and after combat. Leave a macro slot free; with MegaMacro installed, matching Global macros update instead.",
-  }
 end
 
 function Panel.potionRows(version)
