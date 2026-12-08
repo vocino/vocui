@@ -3,9 +3,10 @@ local settings = {}
 ns.settings = settings
 
 -- The one native Settings category for the whole package (Settings >
--- AddOns > VocUI). Each module with a BuildPanel gets its own
--- subcategory page under it (wiki/Principles.md #24); the core only owns the parent category
--- and the closing note.
+-- AddOns > VocUI). Each module with a BuildPanel gets its own page
+-- straight under it, named for the module (wiki/Principles.md #24);
+-- the core only owns the parent category and the closing note. No
+-- areas, no nesting: with two modules the tree stays one level deep.
 -- Free-text options, if a module ever has them, stay on the slash
 -- line, and the panel says so.
 local category
@@ -37,18 +38,6 @@ local function note(text)
   settings.AddNote(category, text)
 end
 
--- Future areas, framed on the native Gameplay subgroups: fixed blank
--- pages where upcoming quality-of-life options land. A page holds its
--- purpose line plus the empty line until its first options arrive.
-settings.SECTIONS = {
-  { name = "Interface", job = "Chrome, panels, and readout placement" },
-  { name = "Action Bars", job = "Bars, buttons, and cooldown views" },
-  { name = "Combat", job = "Fighting rules: what acts, what waits, what reports" },
-  { name = "Social", job = "Chat, guild, and group manners" },
-  { name = "Nameplates", job = "Nameplate readout and clutter" },
-}
-local sectionPages = {}
-
 -- One subcategory page under the given parent, or nil when the
 -- client cannot build one. Never errors; a missing API is never
 -- the package breaking.
@@ -64,15 +53,6 @@ local function subcategory(parent, title)
     return page
   end
   return nil
-end
-
--- A future area page for a module to build on: the page for the named
--- section once Init has built it, nil before that or for unknown names.
-function settings.SectionPage(name)
-  if type(name) ~= "string" then
-    return nil
-  end
-  return sectionPages[name]
 end
 
 -- A dropdown's options function from declarative choices data
@@ -315,62 +295,12 @@ local function panelWanted(mod)
   return available and true or false
 end
 
--- A nested page under another page: modules with several areas get
--- one child page per area. Returns nil where the client cannot build
--- one, so the caller falls back to building on the parent instead.
-function settings.AddSubPage(parent, name)
-  if type(parent) ~= "table" or type(name) ~= "string" then
-    return nil
-  end
-  return subcategory(parent, name)
-end
-
--- A nested page under another page: modules with several areas
--- build one child page per area. Returns nil where the client cannot
--- build one, so the caller falls back to its own page instead.
-function settings.AddSubPage(parent, name)
-  if type(parent) ~= "table" or type(name) ~= "string" then
-    return nil
-  end
-  return subcategory(parent, name)
-end
-
 -- A module's own page: a vertical-layout subcategory named for the
--- module's job (wiki/Principles.md #24), parented under its section
--- or straight under VocUI. When the subcategory API is missing the
--- module builds on the parent page instead, so the panel is never
--- broken.
-local function modulePage(mod, parent)
-  return subcategory(parent or category, mod.title or mod.name) or category
-end
-
--- Where a module lives in the tree: the section name from a
--- directly-registered descriptor or a nested one, or nil for a
--- top-level page straight under VocUI.
-local function sectionNameOf(mod)
-  if type(mod) ~= "table" then
-    return nil
-  end
-  if type(mod.descriptor) == "table" and type(mod.descriptor.section) == "string" then
-    return mod.descriptor.section
-  end
-  if type(mod.section) == "string" then
-    return mod.section
-  end
-  return nil
-end
-
--- A module building on a future area nests its own page under that
--- area's section; anything else hangs straight off VocUI.
+-- module, straight under VocUI. When the subcategory API is missing
+-- the module builds on the parent category instead, so the panel is
+-- never broken.
 local function pageFor(mod)
-  local section = sectionNameOf(mod)
-  if section ~= nil then
-    local parent = settings.SectionPage(section)
-    if parent ~= nil then
-      return modulePage(mod, parent)
-    end
-  end
-  return modulePage(mod)
+  return subcategory(category, mod.title or mod.name) or category
 end
 
 local function allModules()
@@ -395,25 +325,6 @@ function settings.Init()
   end
   category = Settings.RegisterVerticalLayoutCategory("VocUI")
   Settings.RegisterAddOnCategory(category)
-  local claimed = {}
-  for _, mod in ipairs(allModules()) do
-    if type(mod.BuildPanel) == "function" and panelWanted(mod) then
-      local section = sectionNameOf(mod)
-      if section ~= nil then
-        claimed[section] = true
-      end
-    end
-  end
-  for _, section in ipairs(settings.SECTIONS) do
-    local page = subcategory(category, section.name)
-    if page ~= nil then
-      sectionPages[section.name] = page
-      settings.AddNote(page, section.job)
-      if not claimed[section.name] then
-        settings.AddNote(page, "Nothing here yet: this page holds the area's future options")
-      end
-    end
-  end
   local built = 0
   for _, mod in ipairs(allModules()) do
     if type(mod.BuildPanel) == "function" and panelWanted(mod) then
@@ -426,7 +337,7 @@ function settings.Init()
     end
   end
   if built == 0 then
-    note("No modules installed yet: modules add their own sections here")
+    note("No modules installed yet: modules add their own pages here")
   else
     note("More on the slash line: /vui help")
   end

@@ -6,8 +6,7 @@ ns.drawer = drawer
 -- contract. A macro carrying #vui:drawer (or the legacy #plumber:drawer
 -- from the addon this replaces) pops a secure flyout of buttons, one
 -- per #/command line: spells, items, mounts, pets, macros, professions.
--- Options live on the Action Bars section page; there is no page of
--- its own.
+-- Options live on the module's own page straight under VocUI.
 
 drawer.SECTION = "modules.drawer"
 

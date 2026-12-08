@@ -1,7 +1,7 @@
 local _, ns = ...
 local drawer = ns.drawer
 
--- The drawer's options live on its own page nested under Action Bars:
+-- The drawer's options live on its own page straight under VocUI:
 -- an enable toggle, a header, four gated checkboxes. Changing one
 -- applies at once through the store; RowChanged rebuilds the drawers,
 -- never a reload. Gated rows name their gate in the tooltip, so a dimmed

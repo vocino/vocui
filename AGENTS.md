@@ -113,22 +113,21 @@ The full contract is in `wiki/Principles.md`, "The module contract". The shape:
 - Init runs inside a protected call from the core loader; a module
   that fails its validity predicate is never initialized or listed.
 
-## Settings tree
+## Settings pages
 
 - The core registers the single parent category `VocUI` once, in
   `core/Settings.lua`, with `Settings.RegisterVerticalLayoutCategory`.
-- Each module gets one subcategory page under that parent, named for
-  its job, via the core settings service
-  (`Settings.RegisterVerticalLayoutSubcategory`, verified ok on the
-  Forever branch 2026-11-03). A module never registers a top-level
-  category.
-- A module that belongs to a future area sets `section` in its descriptor and nests its own page under that area's section (see `settings.SectionPage`), so the tree reads VocUI, then the area, then the module. A module with no options still gets a page: its toggle and one line
+- Each module gets one page straight under that parent, named for the
+  module, via the core settings service. A module never registers a
+  top-level category. No areas, no nesting: the tree stays one level
+  deep.
+- A module with no options still gets a page: its toggle and one line
   saying what it does.
 - Options are declarative rows on the module's own page; changing one
   applies live through the core store. A module with several option
-  groups hangs one sub-page per group beneath its own page through
-  the core settings service (`settings.AddSubPage`); Auto Consumables
-  sets the shape (explainer plus one page per macro).
+  groups hangs headers between the groups on its one page; Auto
+  Consumables sets the shape (explainer notes, then one header per
+  macro).
 
 ## Adding a module
 

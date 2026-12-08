@@ -224,7 +224,7 @@ do
   check("GetAll returns a fresh list", a ~= b and #a == 5)
 end
 
--- Settings.lua: one native category; modules add their own sections
+-- Settings.lua: one native category; modules add their own pages
 do
   local categories, openedID, headers = {}, nil, {}
   _G.Settings = {
@@ -281,7 +281,7 @@ do
   end
   ns.settings.Init()
   check("one category for the package", #categories == 1 and categories[1].name == "VocUI")
-  check("module sections build against the category", #builtWith == 1 and builtWith[1] == categories[1])
+  check("module pages build against the category", #builtWith == 1 and builtWith[1] == categories[1])
   check("a broken panel never breaks the package", #said == 1 and said[1]:find("oops", 1, true) ~= nil)
   check("slash-line note added", headers[1] == "More on the slash line: /vui help")
   ns.settings.Open()
@@ -291,7 +291,7 @@ do
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
 
--- Settings.lua: no modules yet, so the panel says where sections go
+-- Settings.lua: no modules yet, so the panel says where pages go
 do
   local headers = {}
   _G.Settings = {
@@ -322,7 +322,7 @@ do
   ns.settings.Init()
   check(
     "empty panel names the module contract",
-    headers[1] == "No modules installed yet: modules add their own sections here"
+    headers[1] == "No modules installed yet: modules add their own pages here"
   )
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
@@ -534,7 +534,7 @@ do
   ns.settings.Init()
   check(
     "unavailable modules get no page",
-    #subcats == 6 and subcats[6].name == "here" and #builtPages == 1 and builtPages[1] == subcats[6]
+    #subcats == 1 and subcats[1].name == "here" and #builtPages == 1 and builtPages[1] == subcats[1]
   )
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
@@ -676,7 +676,7 @@ do
   local live = ns.config.Section("demo", { enabled = true, label = "x" })
   check("wrong-typed keys reset to defaults", live.enabled == true and live.label == "x" and live.extra == 1)
 end
--- Settings.lua: future-area sections frame the native subgroups
+-- Settings.lua: no areas, no nesting; module pages hang off the category
 do
   local pages = {}
   _G.Settings = {
@@ -695,77 +695,28 @@ do
       return page
     end,
   }
-  local notes = {}
-  _G.SettingsPanel = {
-    GetLayout = function(_, page)
-      return {
-        AddInitializer = function(_, init)
-          notes[page] = notes[page] or {}
-          notes[page][#notes[page] + 1] = init
-        end,
-      }
-    end,
-  }
-  _G.CreateSettingsListSectionHeaderInitializer = function(text)
-    return text
-  end
   local ns = loadCore()
   ns.db = {}
-  check("section pages read nil before init", ns.settings.SectionPage("Interface") == nil)
+  local builtWith = nil
+  ns.modules.Register({
+    name = "demo",
+    title = "Demo",
+    job = "x",
+    section = "Action Bars",
+    init = function() end,
+    BuildPanel = function(page)
+      builtWith = page
+    end,
+  })
+  check("no section pages", ns.settings.SectionPage == nil)
+  check("no sub-page helper", ns.settings.AddSubPage == nil)
   ns.settings.Init()
-  check("five future-area sections", #pages == 5)
   local names = {}
   for _, p in ipairs(pages) do
     names[#names + 1] = p.name
   end
-  check(
-    "sections mirror the native subgroups",
-    table.concat(names, "|") == "Interface|Action Bars|Combat|Social|Nameplates"
-  )
-  local first = ns.settings.SectionPage("Interface")
-  check("section pages are retrievable", first ~= nil and notes[first][1] == "Chrome, panels, and readout placement")
-  check(
-    "blank sections hold the future",
-    notes[first][2] == "Nothing here yet: this page holds the area's future options"
-  )
-  check("unknown sections read nil", ns.settings.SectionPage("Bogus") == nil and ns.settings.SectionPage(nil) == nil)
-  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
-end
-
--- Settings.lua: sections need the subcategory API, silence without it
-do
-  local headers = {}
-  _G.Settings = {
-    RegisterVerticalLayoutCategory = function(n)
-      return {
-        name = n,
-        GetID = function()
-          return 7
-        end,
-      }
-    end,
-    RegisterAddOnCategory = function() end,
-  }
-  _G.SettingsPanel = {
-    GetLayout = function()
-      return {
-        AddInitializer = function(_, init)
-          headers[#headers + 1] = init
-        end,
-      }
-    end,
-  }
-  _G.CreateSettingsListSectionHeaderInitializer = function(text)
-    return text
-  end
-  local ns = loadCore()
-  ns.db = {}
-  ns.settings.Init()
-  check("sections skip without the subcategory API", ns.settings.SectionPage("Combat") == nil)
-  check(
-    "empty note survives the sections",
-    headers[1] == "No modules installed yet: modules add their own sections here"
-  )
+  check("module pages hang straight off VocUI", table.concat(names, "|") == "Demo" and builtWith == pages[1])
+  check("module pages parent the category", pages[1] ~= nil and pages[1].parent.name == "VocUI")
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
 -- Drawer module: a macro directive becomes a flyout action list
@@ -932,9 +883,8 @@ do
   check("drawer defaults on", found ~= nil and found.default == true)
 end
 
--- Drawer settings: VocUI > Action Bars > Drawer, five rows on the module page
+-- Drawer settings: VocUI > Drawer, five rows on the flat module page
 do
-  local notes = {}
   _G.Settings = {
     RegisterVerticalLayoutCategory = function(n)
       return {
@@ -959,71 +909,15 @@ do
       return {}
     end,
   }
-  _G.SettingsPanel = {
-    GetLayout = function(_, page)
-      return {
-        AddInitializer = function(_, init)
-          notes[page] = notes[page] or {}
-          notes[page][#notes[page] + 1] = init
-        end,
-      }
-    end,
-  }
-  _G.CreateSettingsListSectionHeaderInitializer = function(text)
-    return text
-  end
   local ns = loadDrawer()
   ns.db = {}
-  local built = 0
-  local builtWith = nil
-  local fake = {
-    descriptor = { name = "fake", section = "Action Bars" },
-    opts = function()
-      return ns.config.Section("modules.fake", { enabled = true })
-    end,
-    defaults = { enabled = true },
-    OPTIONS = {
-      { key = "enabled", kind = "checkbox", label = "On", tooltip = "Toggle" },
-    },
-  }
-  ns.modules.Register({
-    name = "fake",
-    job = "x",
-    descriptor = fake.descriptor,
-    init = function() end,
-    BuildPanel = function(page)
-      builtWith = page
-      built = ns.settings.BuildModulePage(fake, page)
-    end,
-  })
-  local flatBuiltWith = nil
-  ns.modules.Register({
-    name = "drawer",
-    title = "Drawer",
-    section = "Action Bars",
-    init = function() end,
-    BuildPanel = function(page)
-      flatBuiltWith = page
-    end,
-  })
   ns.settings.Init()
-  local section = ns.settings.SectionPage("Action Bars")
-  check("action bars section exists", section ~= nil and section.name == "Action Bars")
-  check(
-    "section modules nest under the section",
-    builtWith ~= section and builtWith.parent == section and builtWith.name == "fake" and built == 1
-  )
-  check(
-    "flat descriptors nest the same way",
-    flatBuiltWith ~= section and flatBuiltWith.parent == section and flatBuiltWith.name == "Drawer"
-  )
-  check("claimed sections drop the empty line", #notes[section] == 1)
-  local combatPage = ns.settings.SectionPage("Combat")
-  check("childless sections keep the empty line", #notes[combatPage] == 2)
   ns.drawer.panelBuilt = nil
-  local drawerPage = _G.Settings.RegisterVerticalLayoutSubcategory(section, "Drawer")
+  local cat = { name = "VocUI" }
+  local drawerPage = _G.Settings.RegisterVerticalLayoutSubcategory(cat, "Drawer")
   local rows = ns.drawer.BuildPanel(drawerPage)
   check("drawer builds five rows", rows == 5)
+  check("drawer page hangs off VocUI", drawerPage.parent == cat)
   check(
     "drawer state nests under modules",
     ns.db.modules.drawer.enabled == true and ns.db.modules.drawer.closeAfterClick == true
@@ -1031,25 +925,6 @@ do
   ns.config.Set("modules.drawer", "singleRow", true)
   check("drawer options apply live", ns.drawer.opts().singleRow == true)
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
-end
-
--- Settings.AddSubPage: modules with several areas nest one child page
--- per area; anything unusable reads nil instead of erroring
-do
-  _G.Settings = {
-    RegisterVerticalLayoutSubcategory = function(parent, name)
-      return { name = name, parent = parent }
-    end,
-  }
-  local ns = loadCore()
-  local parent = { name = "Action Bars" }
-  local child = ns.settings.AddSubPage(parent, "Drawer")
-  check("sub pages hang off the given parent", child ~= nil and child.parent == parent)
-  check("sub pages refuse a missing parent", ns.settings.AddSubPage(nil, "Drawer") == nil)
-  check("sub pages refuse a bad name", ns.settings.AddSubPage(parent, nil) == nil)
-  _G.Settings = {}
-  check("sub pages degrade without the api", ns.settings.AddSubPage(parent, "Drawer") == nil)
-  _G.Settings = nil
 end
 
 -- Drawer slash: refresh rebuilds, survey reports, typos teach
