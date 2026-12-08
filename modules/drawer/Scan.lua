@@ -82,17 +82,37 @@ function drawer.CooldownInfo(action)
     if type(C_Spell) == "table" then
       if type(C_Spell.GetSpellCharges) == "function" then
         local ok, charges = pcall(C_Spell.GetSpellCharges, action.id)
-        if ok and type(charges) == "table" and (charges.currentCharges or 0) > 0 then
-          if (charges.cooldownStartTime or 0) > 0 and (charges.cooldownDuration or 0) > 0 then
-            return charges.cooldownStartTime, charges.cooldownDuration
+        if ok and type(charges) == "table" then
+          local current = charges.currentCharges
+          if canaccessvalue and not canaccessvalue(current) then
+            return nil
+          end
+          local start = charges.cooldownStartTime
+          if canaccessvalue and not canaccessvalue(start) then
+            return nil
+          end
+          local duration = charges.cooldownDuration
+          if canaccessvalue and not canaccessvalue(duration) then
+            return nil
+          end
+          if (current or 0) > 0 and (start or 0) > 0 and (duration or 0) > 0 then
+            return start, duration
           end
         end
       end
       if type(C_Spell.GetSpellCooldown) == "function" then
         local ok, info = pcall(C_Spell.GetSpellCooldown, action.id)
         if ok and type(info) == "table" and info.isEnabled then
-          if (info.startTime or 0) > 0 and (info.duration or 0) > 0 then
-            return info.startTime, info.duration
+          local start = info.startTime
+          if canaccessvalue and not canaccessvalue(start) then
+            return nil
+          end
+          local duration = info.duration
+          if canaccessvalue and not canaccessvalue(duration) then
+            return nil
+          end
+          if (start or 0) > 0 and (duration or 0) > 0 then
+            return start, duration
           end
         end
       end

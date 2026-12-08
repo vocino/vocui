@@ -46,6 +46,7 @@ read_globals = {
   "C_Map",
   "C_SkillInfo",
   "C_Timer",
+  "canaccessvalue",
   "ClearCursor",
   "CreateMacro",
   "DeleteMacro",

@@ -1078,6 +1078,45 @@ do
   check("combat defers the refresh", ns.drawer.Scan.refresh() == false)
   _G.GetNumMacros, _G.GetMacroBody, _G.GetMacroInfo, _G.EditMacro, _G.InCombatLockdown = nil, nil, nil, nil, nil
 end
+-- Drawer cooldowns: secret stamps read no cooldown, allowed stamps
+-- keep theirs, and no guard keeps the old read
+do
+  local ns = loadDrawer()
+  _G.C_Spell = {
+    GetSpellCharges = function(id)
+      return { currentCharges = 1, cooldownStartTime = 100, cooldownDuration = 30 }
+    end,
+    GetSpellCooldown = function(id)
+      return { isEnabled = true, startTime = 200, duration = 45 }
+    end,
+  }
+  local spell = { actionType = "spell", id = 133 }
+  local start, duration = ns.drawer.CooldownInfo(spell)
+  check("allowed charges keep their cooldown", start == 100 and duration == 30)
+  _G.canaccessvalue = function()
+    return false
+  end
+  check("secret charges read no cooldown", ns.drawer.CooldownInfo(spell) == nil)
+  _G.canaccessvalue = function()
+    return true
+  end
+  start, duration = ns.drawer.CooldownInfo(spell)
+  check("allowed charges keep their time", start == 100 and duration == 30)
+  _G.canaccessvalue = nil
+  start, duration = ns.drawer.CooldownInfo(spell)
+  check("no guard keeps the old read", start == 100 and duration == 30)
+  _G.C_Spell.GetSpellCharges = nil
+  _G.canaccessvalue = function()
+    return false
+  end
+  check("secret cooldown reads no cooldown", ns.drawer.CooldownInfo(spell) == nil)
+  _G.canaccessvalue = function()
+    return true
+  end
+  start, duration = ns.drawer.CooldownInfo(spell)
+  check("allowed cooldown keeps its time", start == 200 and duration == 45)
+  _G.C_Spell, _G.canaccessvalue = nil, nil
+end
 -- Drawer live lookup: the profession call shape is pinned, so a client
 -- without the old profession API degrades instead of erroring
 do
