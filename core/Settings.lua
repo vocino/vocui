@@ -315,6 +315,26 @@ local function panelWanted(mod)
   return available and true or false
 end
 
+-- A nested page under another page: modules with several areas get
+-- one child page per area. Returns nil where the client cannot build
+-- one, so the caller falls back to building on the parent instead.
+function settings.AddSubPage(parent, name)
+  if type(parent) ~= "table" or type(name) ~= "string" then
+    return nil
+  end
+  return subcategory(parent, name)
+end
+
+-- A nested page under another page: modules with several areas
+-- build one child page per area. Returns nil where the client cannot
+-- build one, so the caller falls back to its own page instead.
+function settings.AddSubPage(parent, name)
+  if type(parent) ~= "table" or type(name) ~= "string" then
+    return nil
+  end
+  return subcategory(parent, name)
+end
+
 -- A module's own page: a vertical-layout subcategory named for the
 -- module's job (wiki/Principles.md #24), parented under its section
 -- or straight under VocUI. When the subcategory API is missing the

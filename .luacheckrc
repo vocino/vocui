@@ -28,10 +28,10 @@ read_globals = {
   "Settings", "SettingsPanel",
   "UIParent",
   "hooksecurefunc",
-  -- Drawer only. Verified against the Forever build; see
-  -- wiki/API-Ledger.md. GetProfessionInfo has no mirror row at all,
-  -- so the profession line degrades instead of erroring where the
-  -- client lacks it.
+  -- Drawer and Consumables names follow. Verified against the Forever
+  -- build; see wiki/API-Ledger.md. GetProfessionInfo has no mirror row
+  -- at all, so the profession line degrades instead of erroring where
+  -- the client lacks it. Same for GetSpellBaseCooldown.
   "C_Container",
   "C_CVar",
   "C_Item",
@@ -41,15 +41,27 @@ read_globals = {
   "C_SpellBook",
   "C_ToyBox",
   "C_TradeSkillUI",
+  "C_AddOns",
+  "C_EventUtils",
+  "C_Map",
+  "C_SkillInfo",
+  "C_Timer",
   "ClearCursor",
+  "CreateMacro",
   "DeleteMacro",
   "EditMacro",
   "Enum",
   "GetActionInfo",
+  "GetBuildInfo",
   "GetCursorInfo",
   "GetCursorPosition",
-  "GetCursorInfo",
+  "GetInstanceInfo",
+  "GetInventoryItemID",
   "GetMacroBody",
+  "GetNumSkillLines",
+  "GetSkillLineInfo",
+  "GetSpellBaseCooldown",
+  "IsInInstance",
   "GetMacroIndexByName",
   "GetMacroInfo",
   "GetNumMacros",
@@ -64,6 +76,11 @@ read_globals = {
   "MacroSaveButton",
   "MAX_ACCOUNT_MACROS",
   "TooltipDataProcessor",
+  "UnitClass",
+  "UnitFactionGroup",
+  "UnitLevel",
+  "WOW_PROJECT_ID",
+  "WOW_PROJECT_MAINLINE",
 }
 
 -- Tests install stubs onto _G by design.

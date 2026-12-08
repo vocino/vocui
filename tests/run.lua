@@ -1033,6 +1033,25 @@ do
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
 
+-- Settings.AddSubPage: modules with several areas nest one child page
+-- per area; anything unusable reads nil instead of erroring
+do
+  _G.Settings = {
+    RegisterVerticalLayoutSubcategory = function(parent, name)
+      return { name = name, parent = parent }
+    end,
+  }
+  local ns = loadCore()
+  local parent = { name = "Action Bars" }
+  local child = ns.settings.AddSubPage(parent, "Drawer")
+  check("sub pages hang off the given parent", child ~= nil and child.parent == parent)
+  check("sub pages refuse a missing parent", ns.settings.AddSubPage(nil, "Drawer") == nil)
+  check("sub pages refuse a bad name", ns.settings.AddSubPage(parent, nil) == nil)
+  _G.Settings = {}
+  check("sub pages degrade without the api", ns.settings.AddSubPage(parent, "Drawer") == nil)
+  _G.Settings = nil
+end
+
 -- Drawer slash: refresh rebuilds, survey reports, typos teach
 do
   local ns = loadDrawer()
@@ -1145,6 +1164,699 @@ do
   ns.drawer.Editor.init()
   check("editor hooks the macro loader", hooked["MacroFrame_LoadUI"] ~= nil)
   _G.hooksecurefunc, _G.MacroFrame_LoadUI = nil, nil
+end
+
+-- Consumables: descriptor registers on Combat, defaults present
+local CONSUMABLES = {
+  "modules/consumables/Consumables.lua",
+  "modules/consumables/Data.lua",
+  "modules/consumables/Build.lua",
+  "modules/consumables/Scan.lua",
+  "modules/consumables/Panel.lua",
+}
+local function loadConsumables()
+  local ns = loadCore()
+  for _, file in ipairs(CONSUMABLES) do
+    assert(loadfile(file))("VocUI", ns)
+  end
+  return ns
+end
+
+local function stubCtx(ns, over)
+  local ctx = {
+    version = "forever",
+    opts = {
+      enabled = true,
+      includeStopcasting = false,
+      goBackToFirstHeal = false,
+      lowPriorityHealthstones = false,
+      witheringPotions = false,
+      cavedwellerDelight = true,
+      heartseekingInjector = false,
+      includeRejuvenationPotions = true,
+      includeBuffFood = false,
+      soulburn = false,
+    },
+    counts = {},
+    known = {},
+    minLevel = {},
+    playerLevel = 80,
+    firstAid = 300,
+    battleground = nil,
+    mapID = nil,
+    isRetail = false,
+    isWarlock = false,
+    faction = nil,
+    tinker = nil,
+    rapidRegenKnown = false,
+    spellName = function(id)
+      return "Spell" .. tostring(id)
+    end,
+    spellIcon = function(id)
+      return 135805
+    end,
+    itemName = function(id)
+      return "Item" .. tostring(id)
+    end,
+    itemIcon = function(id)
+      return 134330
+    end,
+    baseCooldown = function(id)
+      return nil
+    end,
+    healthstoneCooldown = function()
+      return nil
+    end,
+  }
+  if over ~= nil then
+    for k, v in pairs(over) do
+      ctx[k] = v
+    end
+  end
+  return ctx
+end
+
+do
+  local ns = loadConsumables()
+  local found = nil
+  for _, mod in ipairs(ns.modules.GetAll()) do
+    if mod.name == "consumables" then
+      found = mod
+    end
+  end
+  check("consumables registers its descriptor", found ~= nil and found.title == "Auto Consumables")
+  check("consumables lives on combat", found ~= nil and found.section == "Combat")
+  check("consumables defaults on", found ~= nil and found.default == true)
+end
+
+do
+  local ns = loadConsumables()
+  local Data = ns.consumables.Data
+  check("forever pots lead with major", Data.pots.forever[1].id == 13446)
+  check("retail pots lead with silvermoon", Data.pots.retail[1].id == 271884)
+  check("stub versions stay empty", #Data.pots.classic == 0 and #Data.mana.tbc == 0)
+  check("healthstones strongest first", Data.healthstones.forever[1] == 19013)
+  check("retail healthstones listed", #Data.healthstones.retail == 2 and Data.healthstones.retail[1] == 5512)
+  check("delight is retail only", #Data.delight.forever == 0 and #Data.delight.retail == 5)
+  check("delight serum first", Data.delight.retail[1].id == 241306)
+  check(
+    "talents name the cooldown spells",
+    Data.talents.retail[238100].spell == 19236 and Data.talents.retail[238100].seconds == 20
+  )
+  local hasGroup = false
+  for _, entry in ipairs(Data.spells.retail) do
+    if entry.key == "spell_naaru" and #entry.ids == 9 then
+      hasGroup = true
+    end
+  end
+  check("naaru rides one toggle", hasGroup)
+  local ranks = 0
+  for _, entry in ipairs(Data.spells.forever) do
+    if entry.id == 19236 and entry.ranks ~= nil then
+      ranks = #entry.ranks
+    end
+  end
+  check("desperate prayer ranks travel", ranks == 7)
+end
+
+do
+  local ns = loadConsumables()
+  _G.GetBuildInfo = function()
+    return "Forever", "1.60.1", "16001", 16001
+  end
+  check("forever detected by toc", ns.consumables.Data.version() == "forever")
+  _G.GetBuildInfo = nil
+  _G.WOW_PROJECT_ID = nil
+  check("unknown client reads nil", ns.consumables.Data.version() == nil)
+  _G.GetBuildInfo = function()
+    return "Retail", "11.2.7", "64055", 64055
+  end
+  _G.WOW_PROJECT_ID = 1
+  _G.WOW_PROJECT_MAINLINE = 1
+  check("retail detected by project", ns.consumables.Data.version() == "retail")
+  _G.GetBuildInfo = nil
+  _G.WOW_PROJECT_ID = nil
+  _G.WOW_PROJECT_MAINLINE = nil
+end
+
+do
+  local ns = loadConsumables()
+  local Build = ns.consumables.Build
+  local ctx = stubCtx(ns, { counts = { [13446] = 3 }, known = {} })
+  check("usable means in bags", Build.usable({ id = 13446 }, ctx) == true)
+  check("missing means unusable", Build.usable({ id = 99999 }, ctx) == false)
+  check("nil entry never usable", Build.usable(nil, ctx) == false)
+  local low =
+    stubCtx(ns, { counts = { [13446] = 3 }, minLevel = { [13446] = 80 }, playerLevel = 74, levelKnown = true })
+  check("low level blocks", Build.usable({ id = 13446 }, low) == false)
+  local okLevel =
+    stubCtx(ns, { counts = { [13446] = 3 }, minLevel = { [13446] = 80 }, playerLevel = 80, levelKnown = true })
+  check("level met passes", Build.usable({ id = 13446 }, okLevel) == true)
+  local unknown = stubCtx(ns, { counts = { [13446] = 3 }, minLevel = {}, playerLevel = 80, levelKnown = true })
+  check("unknown level waits for info", Build.usable({ id = 13446 }, unknown) == false)
+  local noInfo = stubCtx(ns, { counts = { [13446] = 3 }, minLevel = {}, playerLevel = 80, levelKnown = false })
+  check("no info api stays usable", Build.usable({ id = 13446 }, noInfo) == true)
+  local weak = stubCtx(ns, { counts = { [19307] = 1 }, firstAid = 225 })
+  check("bandage rank gates", Build.usable({ id = 19307, tags = { aid = 300 } }, weak) == false)
+  local strong = stubCtx(ns, { counts = { [19307] = 1 }, firstAid = 300 })
+  check("bandage rank met passes", Build.usable({ id = 19307, tags = { aid = 300 } }, strong) == true)
+  local group = { { id = 268883 }, { id = 929 } }
+  local plain = stubCtx(ns, { counts = { [268883] = 0, [929] = 2 } })
+  local picked = Build.firstUsable(group, plain)
+  check("groups fall through to usable", picked ~= nil and picked.id == 929)
+  local full = stubCtx(ns, { counts = { [268883] = 1, [929] = 2 } })
+  check("groups prefer the fleeting tier", (Build.firstUsable(group, full) or {}).id == 268883)
+end
+
+do
+  local ns = loadConsumables()
+  local Build = ns.consumables.Build
+  local ctx = stubCtx(ns, { version = "retail", counts = { [191371] = 1, [207041] = 1, [13446] = 1 } })
+  ctx.opts.witheringPotions = false
+  local picks = Build.potions(ctx)
+  local kept = {}
+  for _, e in ipairs(picks) do
+    kept[e.id] = true
+  end
+  check("withering off drops both kinds", kept[191371] == nil and kept[207041] == nil and kept[13446] ~= nil)
+  ctx.opts.witheringPotions = true
+  local picksOn = Build.potions(ctx)
+  local keptOn = {}
+  for _, e in ipairs(picksOn) do
+    keptOn[e.id] = true
+  end
+  check("withering on keeps both kinds", keptOn[191371] ~= nil and keptOn[207041] ~= nil)
+end
+
+do
+  local ns = loadConsumables()
+  local Build = ns.consumables.Build
+  local plain = stubCtx(ns, { counts = { [238638] = 1, [1113] = 1 } })
+  local found = Build.food(plain)
+  check("buff food filtered by default", found ~= nil and found.id == 1113)
+  local with = stubCtx(ns, { counts = { [238638] = 1 } })
+  with.opts.includeBuffFood = true
+  local foundOn = Build.food(with)
+  check("buff toggle admits buff food", foundOn ~= nil and foundOn.id == 238638)
+end
+
+do
+  local ns = loadConsumables()
+  local Build = ns.consumables.Build
+  local ctx = stubCtx(ns, {
+    counts = { [13446] = 2 },
+    known = { [19236] = true },
+    opts = {
+      enabled = true,
+      includeStopcasting = true,
+      goBackToFirstHeal = true,
+      lowPriorityHealthstones = false,
+      witheringPotions = false,
+      cavedwellerDelight = false,
+      heartseekingInjector = false,
+      includeRejuvenationPotions = true,
+      includeBuffFood = false,
+      soulburn = true,
+      ["spell_19236"] = true,
+    },
+    spellName = function(id)
+      if id == 19236 then
+        return "Desperate Prayer"
+      end
+    end,
+    baseCooldown = function(id)
+      if id == 19236 then
+        return 180
+      end
+    end,
+  })
+  local text = Build.macroText("potion", ctx)
+  local expected = "#showtooltip\n/stopcasting\n/castsequence [@player] reset=combat/180 Desperate Prayer, item:13446"
+  check("potion macro threads spell then potion", text == expected)
+end
+
+do
+  local ns = loadConsumables()
+  local Build = ns.consumables.Build
+  local ctx = stubCtx(ns, {
+    version = "retail",
+    isRetail = true,
+    isWarlock = true,
+    counts = { [5512] = 2, [271884] = 5 },
+    minLevel = {},
+    known = { [385899] = true },
+    opts = {
+      enabled = true,
+      includeStopcasting = false,
+      goBackToFirstHeal = false,
+      lowPriorityHealthstones = false,
+      witheringPotions = false,
+      cavedwellerDelight = false,
+      heartseekingInjector = false,
+      includeRejuvenationPotions = true,
+      includeBuffFood = false,
+      soulburn = true,
+    },
+    spellName = function(id)
+      if id == 385899 then
+        return "Soulburn"
+      end
+      return nil
+    end,
+  })
+  local text = Build.macroText("potion", ctx)
+  check("soulburn leads for warlocks", text:find("/cast %[combat%] Soulburn", 1) ~= nil)
+end
+
+do
+  local ns = loadConsumables()
+  local Build = ns.consumables.Build
+  local ctx = stubCtx(ns, {
+    counts = { [17348] = 1, [13446] = 3 },
+    known = {},
+    battleground = nil,
+    spellName = function(id)
+      return nil
+    end,
+  })
+  local seq = Build.potionOrder(ctx)
+  local ids = {}
+  for _, e in ipairs(seq) do
+    if e.kind == "item" then
+      ids[#ids + 1] = e.id
+    end
+  end
+  check("potion order skips idle draughts outside battlegrounds", #ids >= 1 and ids[1] == 13446)
+end
+
+do
+  local ns = loadConsumables()
+  local Build = ns.consumables.Build
+  check("spell keys read by id", Build.spellKey({ id = 133 }) == "spell_133")
+  check("spell groups keep their key", Build.spellKey({ key = "spell_naaru", ids = { 1, 2 } }) == "spell_naaru")
+  local noop = stubCtx(ns, {
+    counts = {},
+    spellName = function(id)
+      return nil
+    end,
+  })
+  noop.opts.goBackToFirstHeal = true
+  check("empty order means no timer", Build.resetSuffix({}, noop) == "")
+  check("go-back off means plain reset", Build.resetSuffix({ { kind = "item", id = 13446 } }, stubCtx(ns, {})) == "")
+end
+
+do
+  local ns = loadConsumables()
+  local Build = ns.consumables.Build
+  local ctx = stubCtx(ns, {
+    counts = { [271884] = 2, [5512] = 1 },
+    known = {},
+    spellName = function(id)
+      return "S" .. tostring(id)
+    end,
+    itemName = function(id)
+      return "Item" .. tostring(id)
+    end,
+    itemIcon = function(id)
+      return 99
+    end,
+  })
+  local lines = Build.describe("potion", ctx)
+  check("show lists the potion order", #lines > 0 and lines[1].icon == 99)
+  local empty = stubCtx(ns, { counts = {} })
+  check("show stays quiet with nothing", #Build.describe("mana", empty) == 0)
+end
+
+do
+  local ns = loadConsumables()
+  ns.db = {}
+  local Scan = ns.consumables.Scan
+  local edited = {}
+  _G.GetMacroIndexByName = function(name)
+    if name == "AutoManaPotion" then
+      return 3
+    end
+    return 0
+  end
+  _G.GetNumMacros = function()
+    return 1, 0
+  end
+  _G.CreateMacro = function(name, icon, body)
+    edited[name] = body
+    return 5
+  end
+  _G.EditMacro = function(index, name, icon, body)
+    edited[name] = body
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.GetBuildInfo = function()
+    return "Forever", "1.60.1", "16001", 16001
+  end
+  local bags = { [2287] = 5 }
+  _G.C_Item = {
+    GetItemCount = function(id)
+      return bags[id] or 0
+    end,
+    GetItemInfo = function(id)
+      return "Item", "link", 2, 25, 1
+    end,
+    GetItemNameByID = function(id)
+      return "Item" .. tostring(id)
+    end,
+    GetItemIconByID = function(id)
+      return 134330
+    end,
+  }
+  _G.C_Spell = {
+    GetSpellName = function(id)
+      return nil
+    end,
+  }
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.UnitLevel = function()
+    return 80
+  end
+  _G.C_Map = nil
+  _G.C_AddOns = nil
+  Scan.init()
+  check("init builds the scanner", Scan.frame ~= nil)
+  check("refresh writes new macros", Scan.refresh() == true and type(edited["AutoPotion"]) == "string")
+  local firstWrite = edited["AutoFood"]
+  Scan.refresh()
+  check("unchanged macros are not rewritten", edited["AutoFood"] == firstWrite)
+  check("empty macros stay bare", edited["AutoPotion"]:find("#showtooltip\n", 1, true) == 1)
+  _G.GetMacroIndexByName, _G.GetNumMacros, _G.CreateMacro, _G.EditMacro = nil, nil, nil, nil
+  _G.InCombatLockdown, _G.GetBuildInfo, _G.C_Item, _G.C_Spell = nil, nil, nil, nil
+  _G.UnitClass, _G.UnitLevel, _G.C_Map, _G.C_AddOns = nil, nil, nil, nil
+end
+
+do
+  local ns = loadConsumables()
+  ns.db = {}
+  local Scan = ns.consumables.Scan
+  local said = {}
+  ns.say = function(text)
+    said[#said + 1] = text
+  end
+  _G.GetMacroIndexByName = function(name)
+    return 0
+  end
+  _G.GetNumMacros = function()
+    return 120, 0
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.GetBuildInfo = function()
+    return "Forever", "1.60.1", "16001", 16001
+  end
+  _G.C_Item = {
+    GetItemCount = function(id)
+      return 0
+    end,
+    GetItemInfo = function(id)
+      return nil
+    end,
+  }
+  _G.C_Spell = {}
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.UnitLevel = function()
+    return 80
+  end
+  _G.C_Map = nil
+  _G.C_AddOns = nil
+  Scan.init()
+  Scan.refresh()
+  check("full slots warn once per macro", #said >= 1)
+  local saidAgain = #said
+  Scan.refresh()
+  check("full slots warn only once", #said == saidAgain)
+  _G.GetMacroIndexByName, _G.GetNumMacros = nil, nil
+  _G.InCombatLockdown, _G.GetBuildInfo, _G.C_Item, _G.C_Spell = nil, nil, nil, nil
+  _G.UnitClass, _G.UnitLevel, _G.C_Map, _G.C_AddOns = nil, nil, nil, nil
+end
+
+do
+  local ns = loadConsumables()
+  ns.db = {}
+  local Scan = ns.consumables.Scan
+  _G.GetMacroIndexByName = function(name)
+    return 0
+  end
+  _G.GetNumMacros = function()
+    return 0, 0
+  end
+  _G.CreateMacro = function(name, icon, body)
+    return 1
+  end
+  _G.InCombatLockdown = function()
+    return true
+  end
+  _G.GetBuildInfo = function()
+    return "Forever", "1.60.1", "16001", 16001
+  end
+  _G.C_Item = {
+    GetItemCount = function(id)
+      return 5
+    end,
+    GetItemInfo = function(id)
+      return nil
+    end,
+  }
+  _G.C_Spell = {}
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.UnitLevel = function()
+    return 80
+  end
+  _G.C_Map = nil
+  _G.C_AddOns = nil
+  check("combat defers the rebuild", Scan.refresh() == false)
+  _G.GetMacroIndexByName, _G.GetNumMacros, _G.CreateMacro = nil, nil, nil
+  _G.InCombatLockdown, _G.GetBuildInfo, _G.C_Item, _G.C_Spell = nil, nil, nil, nil
+  _G.UnitClass, _G.UnitLevel, _G.C_Map, _G.C_AddOns = nil, nil, nil, nil
+end
+
+do
+  local ns = loadConsumables()
+  ns.db = {}
+  local Scan = ns.consumables.Scan
+  local updated = {}
+  _G.GetMacroIndexByName = function(name)
+    return 7
+  end
+  _G.GetNumMacros = function()
+    return 1, 0
+  end
+  _G.CreateMacro = function(name, icon, body)
+    return 8
+  end
+  _G.EditMacro = function(index, name, icon, body)
+    updated[name] = body
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.GetBuildInfo = function()
+    return "Forever", "1.60.1", "16001", 16001
+  end
+  _G.C_Item = {
+    GetItemCount = function(id)
+      return 2
+    end,
+    GetItemInfo = function(id)
+      return "n", "l", 1, 5, 1
+    end,
+  }
+  _G.C_Spell = {}
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.UnitLevel = function()
+    return 80
+  end
+  _G.C_Map = nil
+  _G.C_AddOns = {
+    IsAddOnLoaded = function(name)
+      return name == "MegaMacro"
+    end,
+  }
+  _G.MegaMacro = {
+    Macros = { { DisplayName = "AutoPotion" } },
+    UpdateMacro = function(macro, text)
+      updated.mega = text
+    end,
+  }
+  Scan.init()
+  Scan.refresh()
+  check("megamacro receives the text", updated.mega ~= nil)
+  _G.GetMacroIndexByName, _G.GetNumMacros, _G.CreateMacro, _G.EditMacro = nil, nil, nil, nil
+  _G.InCombatLockdown, _G.GetBuildInfo, _G.C_Item, _G.C_Spell = nil, nil, nil, nil
+  _G.UnitClass, _G.UnitLevel, _G.C_Map, _G.C_AddOns, _G.MegaMacro = nil, nil, nil, nil, nil
+end
+
+do
+  local ns = loadConsumables()
+  ns.db = {}
+  local Scan = ns.consumables.Scan
+  Scan.init()
+  check("init creates the frame", Scan.frame ~= nil)
+  Scan.setEnabled(false)
+  local empty = true
+  for _ in pairs(Scan.frame.events) do
+    empty = false
+  end
+  check("disabling clears events", empty == true)
+  ns.db.modules = { consumables = { enabled = true } }
+  Scan.setEnabled(true)
+  check("enabling registers bag changes", Scan.frame.events["BAG_UPDATE_DELAYED"] == true)
+end
+
+do
+  local ns = loadConsumables()
+  local Build = ns.consumables.Build
+  local base = stubCtx(ns, {
+    version = "retail",
+    isRetail = true,
+    counts = { [5512] = 2, [271884] = 5 },
+    known = {},
+    spellName = function(id)
+      return nil
+    end,
+  })
+  base.opts.goBackToFirstHeal = true
+  local text = Build.macroText("potion", base)
+  check("healthstone first sets no timer without cooldown", text:find("reset=combat ", 1, true) ~= nil)
+  local noreturn =
+    stubCtx(ns, { version = "retail", isRetail = true, counts = { [5512] = 2, [271884] = 5 }, known = {} })
+  noreturn.opts.goBackToFirstHeal = false
+  check("go-back off keeps plain reset", Build.macroText("potion", noreturn):find("reset=combat ", 1, true) ~= nil)
+  local low = stubCtx(ns, { version = "retail", isRetail = true, counts = { [5512] = 2, [271884] = 5 }, known = {} })
+  low.opts.lowPriorityHealthstones = true
+  check(
+    "low priority moves healthstones last",
+    Build.macroText("potion", low):find("item:271884, item:5512", 1, true) ~= nil
+  )
+  local bg = stubCtx(ns, { counts = { [17348] = 1, [13446] = 1 }, battleground = "pvp" })
+  check(
+    "battleground draughts lead in pvp",
+    Build.macroText("potion", bg):find("item:17348, item:13446", 1, true) ~= nil
+  )
+end
+
+do
+  local ns = loadConsumables()
+  local Build = ns.consumables.Build
+  local ctx = stubCtx(ns, { counts = { [13444] = 3, [2287] = 1 } })
+  check("mana picks one item", Build.macroText("mana", ctx) == "#showtooltip\n/use item:13444")
+  local none = stubCtx(ns, { counts = {} })
+  check("empty mana stays a bare showtooltip", Build.macroText("mana", none) == "#showtooltip\n")
+  local food = stubCtx(ns, { counts = { [1113] = 2 } })
+  check("food uses at-player", Build.macroText("food", food) == "#showtooltip\n/use [@player] item:1113")
+  local drink = stubCtx(ns, { counts = { [8079] = 1 } })
+  check("drink uses at-player", Build.macroText("drink", drink) == "#showtooltip\n/use [@player] item:8079")
+  local band = stubCtx(ns, { counts = { [14529] = 4 }, firstAid = 300, rapidRegenKnown = true })
+  band.spellName = function(id)
+    return "Spell" .. tostring(id)
+  end
+  local withSpell = Build.macroText("bandage", band)
+  check(
+    "bandage spell plus item casts in order",
+    withSpell:find("/castsequence %[@player%] reset=combat/180", 1) ~= nil
+      and withSpell:find("item:14529", 1, true) ~= nil
+  )
+  local noSpell = stubCtx(ns, { counts = { [14529] = 4 }, firstAid = 300, rapidRegenKnown = false })
+  check(
+    "bandage alone uses at-player",
+    Build.macroText("bandage", noSpell) == "#showtooltip\n/use [@player] item:14529"
+  )
+  local bare = stubCtx(ns, { counts = {} })
+  check("empty bandage stays bare", Build.macroText("bandage", bare) == "#showtooltip\n")
+end
+
+do -- Panel rows: plain labels, every toggle keyed
+  local ns = loadConsumables()
+  local Panel = ns.consumables.Panel
+  local builders = {
+    Panel.potionRows("forever"),
+    Panel.manaRows(),
+    Panel.foodRows(),
+    Panel.drinkRows(),
+    Panel.bandageRows(),
+  }
+  local plain, keyed = true, true
+  for _, rows in ipairs(builders) do
+    for _, row in ipairs(rows) do
+      if row.label ~= nil and row.label:find("_", 1, true) ~= nil then
+        plain = false
+      end
+      if row.kind == "checkbox" and row.key == nil then
+        keyed = false
+      end
+    end
+  end
+  check("option labels carry no underscores", plain)
+  check("every toggle has a key", keyed)
+  check("mana toggle reads plain", Panel.manaRows()[1].label == "Include rejuvenation potions")
+  check("food toggle reads plain", Panel.foodRows()[1].label == "Include buff food")
+  local info = Panel.infoLines()
+  check("info explains the five macros", #info == 2 and info[1]:find("five General Macros", 1, true) ~= nil)
+end
+
+do -- Option flips apply without a client frame
+  local ns = loadConsumables()
+  ns.db = {}
+  check("row change applies headless", pcall(ns.consumables.RowChanged, "goBackToFirstHeal") == true)
+  check("enabled flip applies headless", pcall(ns.consumables.RowChanged, "enabled") == true)
+end
+
+do -- Show buttons speak through chat
+  local ns = loadConsumables()
+  ns.db = {}
+  local said = {}
+  ns.say = function(text)
+    said[#said + 1] = text
+  end
+  _G.GetBuildInfo = function()
+    return "Forever", "1.60.1", "16001", 16001
+  end
+  _G.C_Item = {
+    GetItemCount = function(id)
+      return 0
+    end,
+    GetItemInfo = function(id)
+      return "n", "l", 1, 5, 1
+    end,
+  }
+  _G.C_Spell = {}
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.UnitLevel = function()
+    return 80
+  end
+  ns.consumables.Scan.init()
+  ns.consumables.Panel.show("mana", "AutoManaPotion")
+  check("show admits an empty bag", #said == 1 and said[1] == "nothing usable for AutoManaPotion")
+  _G.C_Item.GetItemCount = function(id)
+    if id == 13444 then
+      return 3
+    end
+    return 0
+  end
+  local lines = capturePrint(function()
+    ns.consumables.Panel.show("mana", "AutoManaPotion")
+  end)
+  check("show lists the mana pick with its count", #lines == 1 and lines[1]:find("x3", 1, true) ~= nil)
+  _G.GetBuildInfo, _G.C_Item, _G.C_Spell = nil, nil, nil
+  _G.UnitClass, _G.UnitLevel = nil, nil
 end
 
 print(string.format("%d passed, %d failed", pass, fail))

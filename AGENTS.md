@@ -125,7 +125,10 @@ The full contract is in `wiki/Principles.md`, "The module contract". The shape:
 - A module that belongs to a future area sets `section` in its descriptor and nests its own page under that area's section (see `settings.SectionPage`), so the tree reads VocUI, then the area, then the module. A module with no options still gets a page: its toggle and one line
   saying what it does.
 - Options are declarative rows on the module's own page; changing one
-  applies live through the core store.
+  applies live through the core store. A module with several option
+  groups hangs one sub-page per group beneath its own page through
+  the core settings service (`settings.AddSubPage`); Auto Consumables
+  sets the shape (explainer plus one page per macro).
 
 ## Adding a module
 
