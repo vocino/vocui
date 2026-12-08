@@ -122,7 +122,7 @@ The full contract is in `wiki/Principles.md`, "The module contract". The shape:
   (`Settings.RegisterVerticalLayoutSubcategory`, verified ok on the
   Forever branch 2026-11-03). A module never registers a top-level
   category.
-- A module with no options still gets a page: its toggle and one line
+- A module that belongs to a future area sets `section` in its descriptor and builds on that shared section page instead of opening its own (see `settings.SectionPage`). A module with no options still gets a page: its toggle and one line
   saying what it does.
 - Options are declarative rows on the module's own page; changing one
   applies live through the core store.

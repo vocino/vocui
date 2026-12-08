@@ -20,3 +20,9 @@ core/Modules.lua
 core/Settings.lua
 core/Slash.lua
 core/Main.lua
+modules/drawer/Drawer.lua
+modules/drawer/Parse.lua
+modules/drawer/Flyout.lua
+modules/drawer/Scan.lua
+modules/drawer/Editor.lua
+modules/drawer/Panel.lua

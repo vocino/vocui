@@ -17,7 +17,7 @@ globals = {
   "VocUI_CompartmentClick", "VocUI_CompartmentEnter", "VocUI_CompartmentLeave",
 }
 
--- WoW API and UI globals read by the core. Every entry is
+-- WoW API and UI globals read by the package. Scaffold core first,
 -- presence-gated at the call site; a missing API is never an error.
 read_globals = {
   "CreateFrame",
@@ -26,6 +26,44 @@ read_globals = {
   "GameTooltip",
   "PlaySound", "SOUNDKIT",
   "Settings", "SettingsPanel",
+  "UIParent",
+  "hooksecurefunc",
+  -- Drawer only. Verified against the Forever build; see
+  -- wiki/API-Ledger.md. GetProfessionInfo has no mirror row at all,
+  -- so the profession line degrades instead of erroring where the
+  -- client lacks it.
+  "C_Container",
+  "C_CVar",
+  "C_Item",
+  "C_MountJournal",
+  "C_PetJournal",
+  "C_Spell",
+  "C_SpellBook",
+  "C_ToyBox",
+  "C_TradeSkillUI",
+  "ClearCursor",
+  "DeleteMacro",
+  "EditMacro",
+  "Enum",
+  "GetActionInfo",
+  "GetCursorInfo",
+  "GetCursorPosition",
+  "GetCursorInfo",
+  "GetMacroBody",
+  "GetMacroIndexByName",
+  "GetMacroInfo",
+  "GetNumMacros",
+  "GetProfessionInfo",
+  "GetProfessions",
+  "GetSpellBookItemInfo",
+  "InCombatLockdown",
+  "IsControlKeyDown",
+  "MacroFrame",
+  "MacroFrame_LoadUI",
+  "MacroFrameText",
+  "MacroSaveButton",
+  "MAX_ACCOUNT_MACROS",
+  "TooltipDataProcessor",
 }
 
 -- Tests install stubs onto _G by design.

@@ -88,9 +88,14 @@ else, the wiki is the single source.
 
 Principles first, on purpose. The core scaffolding is in place (loader,
 settings store, palette, sounds, chat, slash, and the headless test
-harness). No modules ship right now: the suite was stripped back to
-the scaffold, and each new module lands per "Adding a module" with
-its Status entry here.
+The scaffold holds its first module again:
+- **Drawer** (`modules/drawer/`): flyout drawers from macro directives.
+  A macro carrying `#vui:drawer` (or the legacy `#plumber:drawer`) pops
+  a secure flyout, one button per `#/command` line: spells, items, mounts,
+  pets, profession spells, and plain macros. Its options live on the
+  Action Bars settings page, and `/vui drawer` refreshes and surveys
+  from the slash line. Each new module lands per "Adding a module" with
+  its Status entry here.
 
 From here the package grows the way it was designed to: a module at
 a time, added while playing, each

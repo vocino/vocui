@@ -322,6 +322,21 @@ local function modulePage(mod)
   return subcategory(mod.title or mod.name) or category
 end
 
+-- A module building on a future area gets that area's page; anything
+-- else gets its own subcategory, falling back to the parent page.
+local function pageFor(mod)
+  if type(mod) == "table" and type(mod.descriptor) == "table" then
+    local section = mod.descriptor.section
+    if type(section) == "string" then
+      local page = settings.SectionPage(section)
+      if page ~= nil then
+        return page
+      end
+    end
+  end
+  return modulePage(mod)
+end
+
 local function allModules()
   if ns.modules and type(ns.modules.GetAll) == "function" then
     return ns.modules.GetAll()
@@ -344,23 +359,23 @@ function settings.Init()
   end
   category = Settings.RegisterVerticalLayoutCategory("VocUI")
   Settings.RegisterAddOnCategory(category)
-  local built = 0
-  for _, mod in ipairs(allModules()) do
-    if type(mod.BuildPanel) == "function" and panelWanted(mod) then
-      local ok, err = pcall(mod.BuildPanel, modulePage(mod))
-      if ok then
-        built = built + 1
-      else
-        ns.say(mod.name .. " settings failed to load: " .. tostring(err))
-      end
-    end
-  end
   for _, section in ipairs(settings.SECTIONS) do
     local page = subcategory(section.name)
     if page ~= nil then
       sectionPages[section.name] = page
       settings.AddNote(page, section.job)
       settings.AddNote(page, "Nothing here yet: this page holds the area's future options")
+    end
+  end
+  local built = 0
+  for _, mod in ipairs(allModules()) do
+    if type(mod.BuildPanel) == "function" and panelWanted(mod) then
+      local ok, err = pcall(mod.BuildPanel, pageFor(mod))
+      if ok then
+        built = built + 1
+      else
+        ns.say(mod.name .. " settings failed to load: " .. tostring(err))
+      end
     end
   end
   if built == 0 then

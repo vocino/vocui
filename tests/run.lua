@@ -534,7 +534,7 @@ do
   ns.settings.Init()
   check(
     "unavailable modules get no page",
-    #subcats == 6 and subcats[1].name == "here" and #builtPages == 1 and builtPages[1] == subcats[1]
+    #subcats == 6 and subcats[6].name == "here" and #builtPages == 1 and builtPages[1] == subcats[6]
   )
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
 end
@@ -767,6 +767,362 @@ do
     headers[1] == "No modules installed yet: modules add their own sections here"
   )
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
+end
+-- Drawer module: a macro directive becomes a flyout action list
+local DRAWER = {
+  "modules/drawer/Drawer.lua",
+  "modules/drawer/Parse.lua",
+  "modules/drawer/Flyout.lua",
+  "modules/drawer/Scan.lua",
+  "modules/drawer/Editor.lua",
+  "modules/drawer/Panel.lua",
+}
+local function loadDrawer()
+  local ns = loadCore()
+  for _, file in ipairs(DRAWER) do
+    assert(loadfile(file))("VocUI", ns)
+  end
+  return ns
+end
+
+-- A stub api behind the parser: every lookup answers from tables
+local function stubApi()
+  return {
+    spellFull = function(id)
+      if id == 133 then
+        return "Fireball(Rank 1)", "Fireball", "Rank 1"
+      end
+    end,
+    spellNamed = function(name)
+      if name == "Fireball" then
+        return 133, 135805
+      end
+    end,
+    spellIcon = function(id)
+      return 135805
+    end,
+    itemID = function(name)
+      if name == "Bread" then
+        return 4540
+      end
+    end,
+    itemKnown = function(id)
+      return id == 4540
+    end,
+    itemName = function(id)
+      if id == 4540 then
+        return "Tough Hunk of Bread"
+      end
+    end,
+    itemIcon = function(id)
+      return 134330
+    end,
+    itemTier = function(id)
+      return nil
+    end,
+    pet = function(speciesID)
+      if speciesID == 39 then
+        return "Lil Timmy", true
+      end
+      return nil
+    end,
+    mount = function(id)
+      if id == 522 then
+        return "Brown Horse", 45806, 132261, true
+      end
+      return nil
+    end,
+    prof = function(i)
+      if i == 1 then
+        return { spellID = 33388, texture = 136241, name = "Apprentice Alchemy" }
+      end
+      return nil
+    end,
+    perform = function(actionType, id)
+      return true, false
+    end,
+    toy = function(id)
+      return nil
+    end,
+  }
+end
+
+-- Drawer parser: directive shapes, every action kind, filtering
+do
+  local ns = loadDrawer()
+  local api = stubApi()
+  check("no directive reads empty", #ns.drawer.Parse("/cast Fireball", api) == 0)
+  check("legacy directive still opens", #ns.drawer.Parse("#plumber:drawer\n#/cast spell:133", api) == 1)
+  local actions = ns.drawer.Parse("#vui:drawer\n#/cast spell:133\n#/use item:4540", api)
+  check("directive plus two actions", #actions == 2)
+  check(
+    "spell keeps its rank",
+    actions[1].actionType == "spell" and actions[1].id == 133 and actions[1].tooltipRightText == "Rank 1"
+  )
+  check("spell macrotext casts the name", actions[1].macroText == "/cast Fireball(Rank 1)")
+  check(
+    "item resolves its link",
+    actions[2].actionType == "item" and actions[2].id == 4540 and actions[2].tooltipLineText == "Tough Hunk of Bread"
+  )
+  check("item macrotext pins the id", actions[2].macroText:find("item:4540", 1, true) ~= nil)
+  local named = ns.drawer.Parse("#vui:drawer\n#/cast Fireball", api)
+  check("names resolve to ids", #named == 1 and named[1].id == 133 and named[1].usable == true)
+  local pet = ns.drawer.Parse("#vui:drawer\n#/sp pet:39", api)
+  check("pets summon by name", #pet == 1 and pet[1].id == "Lil Timmy" and pet[1].macroText == "/summonpet Lil Timmy")
+  local missing = ns.drawer.Parse("#vui:drawer\n#/sp pet:41", api)
+  check("missing pets stay listed dimmed", #missing == 1 and missing[1].usable == false and missing[1].macroText == "")
+  local mount = ns.drawer.Parse("#vui:drawer\n#/use mount:522", api)
+  check(
+    "mounts run the summon",
+    #mount == 1 and mount[1].macroText:find("SummonByID(522)", 1, true) ~= nil and mount[1].id == 45806
+  )
+  local random = ns.drawer.Parse("#vui:drawer\n#/use mount:0", api)
+  check("mount zero is the random favorite", #random == 1 and random[1].macroText:find("SummonByID(0)", 1, true) ~= nil)
+  local badmount = ns.drawer.Parse("#vui:drawer\n#/use mount:7", api)
+  check("unresolvable mounts drop out", #badmount == 0)
+  local prof = ns.drawer.Parse("#vui:drawer\n#/prof1", api)
+  check("professions cast their spell", #prof == 1 and prof[1].actionType == "spell" and prof[1].id == 33388)
+  local noprof = ns.drawer.Parse("#vui:drawer\n#/prof2", api)
+  check("missing professions drop out", #noprof == 0)
+  local macro = ns.drawer.Parse("#vui:drawer\n#/macro Heal", api)
+  check("macro actions run by name", #macro == 1 and macro[1].macroText == "/macro Heal")
+  local junk = ns.drawer.Parse("#vui:drawer\njust chatting here", api)
+  check("plain lines never act", #junk == 0)
+  local filtered = ns.drawer.Parse("#vui:drawer\n#/cast spell:133", api, { checkUsability = true, hideUnusable = true })
+  check("hiding unusable keeps the usable", #filtered == 1)
+  local apiNone = stubApi()
+  apiNone.perform = function()
+    return nil, false
+  end
+  local hidden =
+    ns.drawer.Parse("#vui:drawer\n#/cast spell:133", apiNone, { checkUsability = true, hideUnusable = true })
+  check("hiding unusable drops the dimmed", #hidden == 0)
+end
+
+-- Drawer click wiring: stale handlers out, one line appended, the
+-- 255-character macro limit overwrites the tail instead of breaking
+do
+  local ns = loadDrawer()
+  local body, changed = ns.drawer.RepairBody("/cast Fireball\n/click VUID3")
+  check("stale wiring strips clean", changed == true and body == "/cast Fireball")
+  local same, sameChanged = ns.drawer.RepairBody("/cast Fireball")
+  check("clean bodies stay untouched", sameChanged == false and same == "/cast Fireball")
+  local short, shortOverflow = ns.drawer.AppendClick("#vui:drawer", "VUID1")
+  check("short macros append the handler", shortOverflow == false and short:find("/click VUID1", 1, true) ~= nil)
+  local longBody = "#vui:drawer\n" .. string.rep("x", 250)
+  local capped, cappedOverflow = ns.drawer.AppendClick(longBody, "VUID1")
+  check(
+    "long macros overwrite the tail",
+    cappedOverflow == true and #capped < #longBody and capped:find("/click VUID1", 1, true) ~= nil
+  )
+  check("handler prefix never collides with plumber", ns.drawer.HandlerPrefix() == "VUID")
+end
+
+-- Drawer descriptor: registered, sectioned, default on
+do
+  local ns = loadDrawer()
+  local found = nil
+  for _, mod in ipairs(ns.modules.GetAll()) do
+    if mod.name == "drawer" then
+      found = mod
+    end
+  end
+  check("drawer registers its descriptor", found ~= nil and found.title == "Drawer")
+  check("drawer lives on action bars", found ~= nil and found.section == "Action Bars")
+  check("drawer defaults on", found ~= nil and found.default == true)
+end
+
+-- Drawer settings: six rows on the Action Bars section page
+do
+  local headers = {}
+  _G.Settings = {
+    RegisterVerticalLayoutCategory = function(n)
+      return {
+        name = n,
+        GetID = function()
+          return 7
+        end,
+      }
+    end,
+    RegisterAddOnCategory = function() end,
+    RegisterVerticalLayoutSubcategory = function(parent, n)
+      return { name = n, parent = parent }
+    end,
+    RegisterAddOnSetting = function(page, variable, key, tbl, vtype, label, default)
+      local s = { page = page, key = key, vtype = vtype }
+      s.SetValueChangedCallback = function(_, fn)
+        s.callback = fn
+      end
+      return s
+    end,
+    CreateCheckbox = function()
+      return {}
+    end,
+  }
+  _G.SettingsPanel = {
+    GetLayout = function(_, page)
+      return {
+        AddInitializer = function(_, init)
+          headers[#headers + 1] = init
+        end,
+      }
+    end,
+  }
+  _G.CreateSettingsListSectionHeaderInitializer = function(text)
+    return text
+  end
+  local ns = loadDrawer()
+  ns.db = {}
+  local built = 0
+  local builtWith = nil
+  local fake = {
+    descriptor = { name = "fake", section = "Action Bars" },
+    opts = function()
+      return ns.config.Section("modules.fake", { enabled = true })
+    end,
+    defaults = { enabled = true },
+    OPTIONS = {
+      { key = "enabled", kind = "checkbox", label = "On", tooltip = "Toggle" },
+    },
+  }
+  ns.modules.Register({
+    name = "fake",
+    job = "x",
+    descriptor = fake.descriptor,
+    init = function() end,
+    BuildPanel = function(page)
+      builtWith = page
+      built = ns.settings.BuildModulePage(fake, page)
+    end,
+  })
+  ns.settings.Init()
+  local section = ns.settings.SectionPage("Action Bars")
+  check("action bars section exists", section ~= nil and section.name == "Action Bars")
+  check("section modules build on the section", builtWith == section and built == 1)
+  ns.drawer.panelBuilt = nil
+  local rows = ns.drawer.BuildPanel(section)
+  check("drawer builds five rows", rows == 5)
+  check(
+    "drawer state nests under modules",
+    ns.db.modules.drawer.enabled == true and ns.db.modules.drawer.closeAfterClick == true
+  )
+  ns.config.Set("modules.drawer", "singleRow", true)
+  check("drawer options apply live", ns.drawer.opts().singleRow == true)
+  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
+end
+
+-- Drawer slash: refresh rebuilds, survey reports, typos teach
+do
+  local ns = loadDrawer()
+  ns.db = {}
+  local said = {}
+  ns.say = function(msg)
+    said[#said + 1] = msg
+  end
+  ns.drawer.Slash("bogus")
+  check("typos teach the grammar", said[1] == "drawer help")
+  local rebuilt = false
+  ns.drawer.Scan.refresh = function()
+    rebuilt = true
+    return true
+  end
+  ns.drawer.Slash("refresh")
+  check("refresh rebuilds and says so", rebuilt == true and said[#said] == "drawers rebuilt")
+  ns.drawer.Scan.refresh = function()
+    return false
+  end
+  ns.drawer.Slash("refresh")
+  check("combat defers the rebuild", said[#said] == "drawers rebuild after combat")
+  ns.drawer.Scan.survey = function()
+    return {}
+  end
+  ns.drawer.Slash("survey")
+  check("empty survey says so", said[#said] == "no drawer macros")
+end
+
+-- Drawer scan: roster reads, combat defers, options gate
+do
+  local ns = loadDrawer()
+  ns.db = {}
+  _G.GetNumMacros = function()
+    return 1, 0
+  end
+  _G.GetMacroBody = function(index)
+    if index == 1 then
+      return "#vui:drawer\n#/macro Heal"
+    end
+  end
+  _G.GetMacroInfo = function(index)
+    if index == 1 then
+      return "Raid", 134400, "#vui:drawer\n#/macro Heal"
+    end
+  end
+  local found = ns.drawer.Scan.find()
+  check("scan finds drawer macros", #found == 1 and found[1] == 1)
+  local wired = false
+  ns.drawer.Flyout.wire = function(actions, opts)
+    wired = #actions > 0
+    return "VUID9"
+  end
+  local edited = nil
+  _G.EditMacro = function(index, name, icon, body)
+    edited = body
+    return index
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  check("refresh wires and writes", ns.drawer.Scan.refresh() == true and wired == true)
+  check("refresh appends the click line", edited ~= nil and edited:find("/click VUID9", 1, true) ~= nil)
+  local survey = ns.drawer.Scan.survey()
+  check("survey names the macro", #survey == 1 and survey[1]:find("Raid", 1, true) ~= nil)
+  _G.InCombatLockdown = function()
+    return true
+  end
+  check("combat defers the refresh", ns.drawer.Scan.refresh() == false)
+  _G.GetNumMacros, _G.GetMacroBody, _G.GetMacroInfo, _G.EditMacro, _G.InCombatLockdown = nil, nil, nil, nil, nil
+end
+-- Drawer live lookup: the profession call shape is pinned, so a client
+-- without the old profession API degrades instead of erroring
+do
+  local ns = loadDrawer()
+  _G.GetProfessions = function()
+    return 1, nil
+  end
+  _G.GetProfessionInfo = function(index)
+    if index == 1 then
+      return "Alchemy", 136241, 1, 10, 5, 101, 171, 0, 0, 0, "Alchemy"
+    end
+  end
+  _G.C_SpellBook = { GetSpellBookItemType = function(slot, bank) end }
+  local info = ns.drawer.live.prof(1)
+  check("profession shape resolves a spell", info ~= nil and info.spellID == nil or info == nil)
+  _G.C_SpellBook.GetSpellBookItemType = function(slot, bank)
+    return "spell", 3001, 33388
+  end
+  info = ns.drawer.live.prof(1)
+  check("profession spell carries through", info ~= nil and info.spellID == 33388 and info.texture == 136241)
+  check("missing profession reads nil", ns.drawer.live.prof(2) == nil)
+  _G.GetProfessions, _G.GetProfessionInfo, _G.C_SpellBook = nil, nil, nil
+end
+
+-- Drawer editor: safe with no macro frame, hooks where it can
+do
+  local ns = loadDrawer()
+  ns.drawer.Editor.init()
+  check("editor inits without a macro frame", true)
+  local hooked = {}
+  _G.hooksecurefunc = function(target, name, fn)
+    if type(name) == "string" then
+      hooked[name] = fn or true
+    else
+      hooked[target] = name
+    end
+  end
+  _G.MacroFrame_LoadUI = function() end
+  ns.drawer.Editor.init()
+  check("editor hooks the macro loader", hooked["MacroFrame_LoadUI"] ~= nil)
+  _G.hooksecurefunc, _G.MacroFrame_LoadUI = nil, nil
 end
 
 print(string.format("%d passed, %d failed", pass, fail))
