@@ -1,9 +1,11 @@
 local _, ns = ...
 local drawer = ns.drawer
 
--- The drawer's options live on the shared Action Bars section page:
--- five rows, no page of its own. Changing one applies at once through
--- the store; RowChanged rebuilds the drawers, never a reload.
+-- The drawer's options live on its own page nested under Action Bars:
+-- an enable toggle, a header, four gated checkboxes. Changing one
+-- applies at once through the store; RowChanged rebuilds the drawers,
+-- never a reload. Gated rows name their gate in the tooltip, so a dimmed
+-- row still explains itself.
 
 drawer.OPTIONS = {
   {
@@ -20,25 +22,25 @@ drawer.OPTIONS = {
     key = "closeAfterClick",
     kind = "checkbox",
     label = "Close after clicks",
-    tooltip = "Close the drawer after clicking any button in it, regardless of success",
+    tooltip = "Close the drawer after clicking any button in it, regardless of success. Needs Enable drawers on",
   },
   {
     key = "singleRow",
     kind = "checkbox",
     label = "Single row",
-    tooltip = "Line every button up in one row instead of a grid",
+    tooltip = "Line every button up in one row instead of a grid. Needs Enable drawers on",
   },
   {
     key = "hideUnusable",
     kind = "checkbox",
     label = "Hide unusable",
-    tooltip = "Hide unowned items and unlearned spells. Consumables always show unless frequent updates are on",
+    tooltip = "Hide unowned items and unlearned spells. Consumables always show unless frequent updates are on. Needs Enable drawers on",
   },
   {
     key = "updateFrequently",
     kind = "checkbox",
     label = "Update frequently",
-    tooltip = "Refresh button states on bag and spell changes. Slightly more resource use",
+    tooltip = "Refresh button states on bag and spell changes. Slightly more resource use. Needs Enable drawers on",
   },
 }
 
