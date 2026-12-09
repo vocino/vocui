@@ -106,6 +106,24 @@ end
 
 function Scan.counts(ids)
   local out = {}
+  -- Syndicator already scanned the bags for Baganator: when its cache is
+  -- settled, count from there instead of re-querying per item, and say
+  -- so on the root page. A missing or stale cache is silence, and the
+  -- Blizzard count below is the fallback either way.
+  if ns.inventory ~= nil and type(ns.inventory.Counts) == "function" then
+    local cached = ns.inventory.Counts()
+    if type(cached) == "table" then
+      if ns.guests ~= nil and type(ns.guests.MarkUsed) == "function" then
+        ns.guests.MarkUsed("Syndicator")
+      end
+      for _, id in ipairs(ids) do
+        if type(cached[id]) == "number" and cached[id] > 0 then
+          out[id] = cached[id]
+        end
+      end
+      return out
+    end
+  end
   if type(C_Item) ~= "table" or type(C_Item.GetItemCount) ~= "function" then
     return out
   end

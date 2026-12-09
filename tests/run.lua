@@ -19,6 +19,8 @@ local CORE = {
   "core/Chat.lua",
   "core/Sounds.lua",
   "core/Config.lua",
+  "core/Guests.lua",
+  "core/Inventory.lua",
   "core/Modules.lua",
   "core/Settings.lua",
   "core/Slash.lua",
@@ -360,6 +362,82 @@ do
     headers[1] == "No modules installed yet: modules add their toggles here"
   )
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
+end
+
+-- Guests.lua: known soft integrations, loaded vs loaded-and-used
+do
+  local ns = loadCore()
+  local names = {}
+  for _, name in ipairs(ns.guests.KNOWN) do
+    names[#names + 1] = name
+  end
+  check("known guests are the bag suite", table.concat(names, ",") == "Baganator,Journalator,Syndicator")
+  check("no addon API reads as not loaded", ns.guests.Status("Syndicator") == "not loaded")
+  check("inactive without the addon API", ns.guests.IsActive("Syndicator") == false)
+  check(
+    "marking junk names never errors",
+    pcall(ns.guests.MarkUsed, nil) and pcall(ns.guests.MarkUsed, 42) and pcall(ns.guests.MarkUsed, "")
+  )
+  _G.C_AddOns = {
+    IsAddOnLoaded = function(name)
+      return name == "Syndicator"
+    end,
+  }
+  check("a loaded guest is not Active until used", ns.guests.Status("Syndicator") == "loaded, not used")
+  ns.guests.MarkUsed("Syndicator")
+  check("a loaded and used guest is Active", ns.guests.IsActive("Syndicator") == true)
+  check("a loaded and used guest reads Active", ns.guests.Status("Syndicator") == "Active")
+  check("line names the guest and its status", ns.guests.Line("Syndicator") == "Syndicator: Active")
+  ns.guests.MarkUsed("Baganator")
+  check("a used guest that is not loaded stays not loaded", ns.guests.Status("Baganator") == "not loaded")
+  _G.C_AddOns = nil
+end
+
+-- Settings.lua Init: the root page lists integrations with live status
+do
+  local headers = {}
+  _G.Settings = {
+    RegisterVerticalLayoutCategory = function(n)
+      return {
+        name = n,
+        GetID = function()
+          return 7
+        end,
+      }
+    end,
+    RegisterAddOnCategory = function() end,
+  }
+  _G.SettingsPanel = {
+    GetLayout = function()
+      return {
+        AddInitializer = function(_, init)
+          headers[#headers + 1] = init
+        end,
+      }
+    end,
+  }
+  _G.CreateSettingsListSectionHeaderInitializer = function(text)
+    return text
+  end
+  _G.C_AddOns = {
+    IsAddOnLoaded = function(name)
+      return name == "Syndicator"
+    end,
+  }
+  local ns = loadCore()
+  ns.db = {}
+  ns.guests.MarkUsed("Syndicator")
+  ns.settings.Init()
+  local found = {}
+  for _, h in ipairs(headers) do
+    found[h] = true
+  end
+  check("root names the dependency state", found["Dependencies: none"] == true)
+  check("root lists the integrations", found["Integrations"] == true)
+  check("a loaded and used guest reads Active on the root", found["Syndicator: Active"] == true)
+  check("an unloaded guest names its state on the root", found["Baganator: not loaded"] == true)
+  check("every known guest has a root line", found["Journalator: not loaded"] == true)
+  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer, _G.C_AddOns = nil, nil, nil, nil
 end
 
 -- Settings.lua without the Settings API: no-op init, open says where
@@ -1692,6 +1770,180 @@ do -- describe stays quiet on empty bags, names the pick with its count
     "describe lists the mana pick with its count",
     #lines == 1 and lines[1].text == "Item13444" and lines[1].count == 3
   )
+end
+
+-- Inventory.lua: Syndicator-first bag reads, Blizzard fallback
+do
+  local ns = loadCore()
+  _G.Syndicator = {
+    API = {
+      IsReady = function()
+        return true
+      end,
+      IsBagEventPending = function()
+        return false
+      end,
+      GetCurrentCharacter = function()
+        return "Me-Realm"
+      end,
+      GetByCharacterFullName = function(name)
+        assert(name == "Me-Realm")
+        return {
+          bags = {
+            [1] = {
+              { itemLink = "|cffffffff|Hitem:13446::::::::70:::::|h[Major Healing Potion]|h|r" },
+              { itemLink = "|cffffffff|Hitem:13446::::::::70:::::|h[Major Healing Potion]|h|r" },
+              {},
+            },
+            [2] = {
+              { itemLink = "|cff0070dd|Hitem:3827::::::::70:::::|h[Mana Potion]|h|r" },
+              { itemLink = "|cffffffff|Hspell:133:::::::::|h[Fireball]|h|r" },
+            },
+            [6] = {
+              { itemLink = "|cffffffff|Hitem:13446::::::::70:::::|h[Major Healing Potion]|h|r" },
+            },
+          },
+        }
+      end,
+    },
+  }
+  local links = ns.inventory.BagLinks()
+  check("bag links collect every link slot", #links == 4)
+  local counts = ns.inventory.Counts()
+  check("cache counts item ids", counts[13446] == 2 and counts[3827] == 1)
+  check("non-item links count nowhere", counts[133] == nil)
+  check("bags past the fifth stay out of the cache", counts[13446] == 2)
+  _G.Syndicator = nil
+end
+
+-- Inventory.lua: a missing, stale, or throwing guest answers nil
+do
+  local ns = loadCore()
+  check("no guest reads as unavailable", ns.inventory.Available() == false)
+  check("no guest answers no links", ns.inventory.BagLinks() == nil)
+  check("no guest answers no counts", ns.inventory.Counts() == nil)
+  _G.Syndicator = {
+    API = {
+      IsReady = function()
+        return false
+      end,
+      IsBagEventPending = function()
+        return false
+      end,
+    },
+  }
+  check("not ready answers no links", ns.inventory.BagLinks() == nil)
+  _G.Syndicator = {
+    API = {
+      IsReady = function()
+        return true
+      end,
+      IsBagEventPending = function()
+        return true
+      end,
+      GetCurrentCharacter = function()
+        return "Me"
+      end,
+      GetByCharacterFullName = function()
+        return { bags = {} }
+      end,
+    },
+  }
+  check("a pending cache answers no links", ns.inventory.BagLinks() == nil)
+  _G.Syndicator = {
+    API = {
+      IsReady = function()
+        error("boom")
+      end,
+      IsBagEventPending = function()
+        error("boom")
+      end,
+      GetCurrentCharacter = function()
+        error("boom")
+      end,
+      GetByCharacterFullName = function()
+        error("boom")
+      end,
+    },
+  }
+  check("a throwing guest answers no links", ns.inventory.BagLinks() == nil)
+  check("a throwing guest answers no counts", ns.inventory.Counts() == nil)
+  _G.Syndicator = {
+    API = {
+      IsReady = function()
+        return true
+      end,
+      IsBagEventPending = function()
+        return false
+      end,
+      GetCurrentCharacter = function()
+        return 42
+      end,
+      GetByCharacterFullName = function()
+        return "nope"
+      end,
+    },
+  }
+  check("odd shapes answer no links", ns.inventory.BagLinks() == nil)
+  _G.Syndicator = nil
+end
+
+-- Consumables Scan.counts: settled cache first, Blizzard fallback
+do
+  local ns = loadConsumables()
+  _G.Syndicator = {
+    API = {
+      IsReady = function()
+        return true
+      end,
+      IsBagEventPending = function()
+        return false
+      end,
+      GetCurrentCharacter = function()
+        return "Me-Realm"
+      end,
+      GetByCharacterFullName = function()
+        return {
+          bags = {
+            [1] = {
+              { itemLink = "|cffffffff|Hitem:13446::::::::70:::::|h[Major Healing Potion]|h|r" },
+              { itemLink = "|cffffffff|Hitem:13446::::::::70:::::|h[Major Healing Potion]|h|r" },
+            },
+          },
+        }
+      end,
+    },
+  }
+  _G.C_AddOns = {
+    IsAddOnLoaded = function()
+      return true
+    end,
+  }
+  local queried = {}
+  _G.C_Item = {
+    GetItemCount = function(id)
+      queried[#queried + 1] = id
+      return 0
+    end,
+  }
+  local out = ns.consumables.Scan.counts({ 13446, 99999 })
+  check("cache answers without per-item queries", out[13446] == 2 and out[99999] == nil and #queried == 0)
+  check("cache use marks Syndicator used", ns.guests.Status("Syndicator") == "Active")
+  _G.Syndicator, _G.C_AddOns, _G.C_Item = nil, nil, nil
+end
+
+-- Consumables Scan.counts: Blizzard answers without the guest
+do
+  local ns = loadConsumables()
+  _G.C_Item = {
+    GetItemCount = function(id)
+      return id == 7 and 3 or 0
+    end,
+  }
+  local out = ns.consumables.Scan.counts({ 7, 8 })
+  check("blizzard counts answer without the guest", out[7] == 3 and out[8] == nil)
+  check("an unread guest reads not loaded", ns.guests.Status("Syndicator") == "not loaded")
+  _G.C_Item = nil
 end
 
 -- XP module: the estimator, the readers, and the bar wiring

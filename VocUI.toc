@@ -6,6 +6,7 @@
 ## Category: Interface
 ## IconTexture: Interface\Icons\INV_Misc_Gear_01
 ## SavedVariables: VocUIDB
+## OptionalDeps: Syndicator
 ## AddonCompartmentFunc: VocUI_CompartmentClick
 ## AddonCompartmentFuncOnEnter: VocUI_CompartmentEnter
 ## AddonCompartmentFuncOnLeave: VocUI_CompartmentLeave
@@ -16,6 +17,8 @@ core/Palette.lua
 core/Chat.lua
 core/Sounds.lua
 core/Config.lua
+core/Guests.lua
+core/Inventory.lua
 core/Modules.lua
 core/Settings.lua
 core/Slash.lua

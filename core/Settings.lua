@@ -318,6 +318,30 @@ local function panelWanted(mod)
   return available and true or false
 end
 
+-- Soft integrations on the root page: every known guest with its
+-- live status, so the tree answers what VocUI sees beside itself.
+-- Active means loaded this session and read by a module; anything
+-- else names its state instead of pretending.
+local function buildIntegrations()
+  if type(ns.guests) ~= "table" then
+    return
+  end
+  if type(ns.guests.Status) ~= "function" or type(ns.guests.Line) ~= "function" then
+    return
+  end
+  if type(ns.guests.KNOWN) ~= "table" then
+    return
+  end
+  note("Dependencies: none")
+  note("Integrations")
+  for _, name in ipairs(ns.guests.KNOWN) do
+    local ok, line = pcall(ns.guests.Line, name)
+    if ok and type(line) == "string" then
+      note(line)
+    end
+  end
+end
+
 local function allModules()
   if ns.modules and type(ns.modules.GetAll) == "function" then
     return ns.modules.GetAll()
@@ -375,7 +399,9 @@ function settings.Init()
   end
   if built == 0 then
     note("No modules installed yet: modules add their toggles here")
-  else
+  end
+  buildIntegrations()
+  if built ~= 0 then
     note("More on the slash line: /vui help")
   end
 end

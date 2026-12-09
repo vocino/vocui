@@ -53,6 +53,7 @@ read_globals = {
   "C_ToyBox",
   "C_TradeSkillUI",
   "C_AddOns",
+  "Syndicator", -- soft guest: presence-gated at every call, verified live in game
   "C_EventUtils",
   "C_Map",
   "C_SkillInfo",
