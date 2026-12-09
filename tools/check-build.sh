@@ -51,7 +51,7 @@ patch="${rest#*.}"
 interface=$((major * 10000 + minor * 100 + patch))
 
 toc_interface="$(grep -E '^## Interface:' "$root/VocUI.toc" | grep -oE '[0-9]+' | head -1)"
-ledger_build="$(grep -oE '\([0-9]{5}\)' "$root/wiki/API-Ledger.md" | head -1 | tr -d '()')"
+ledger_build="$(grep -oE '\([0-9]{5}\)' "$root/wiki/API-Ledger.md" | tr -d '()' | sort -n | tail -1)"
 
 echo "forever branch: $version ($build), interface $interface"
 echo "VocUI.toc:      interface ${toc_interface:-none}"
