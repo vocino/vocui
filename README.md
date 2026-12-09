@@ -1,8 +1,8 @@
 # VocUI
 
 One addon package for World of Warcraft: Forever. It gives you flyout
-drawers from macro directives plus five best-item consumable macros,
-under one settings tree and one slash command.
+drawers from macro directives, five best-item consumable macros, and
+a rolling XP/hr bar, under one settings tree and one slash command.
 
 Built for one player (a Troll Warlock and a Human Hunter, leveling
 first). MIT licensed: fork it freely. There is no support queue and no

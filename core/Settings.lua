@@ -269,7 +269,7 @@ local function buildModuleToggle(page, mod)
       key = "enabled",
       kind = "checkbox",
       label = label,
-      tooltip = "Turn " .. label .. " off; macros and settings stay, the module just stops",
+      tooltip = "Turn " .. label .. " off; everything stays, the module just stops",
     },
   }, function()
     return state.enabled

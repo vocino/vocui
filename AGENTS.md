@@ -153,6 +153,7 @@ step does not fit the module, extend this list in the same commit.
    `lua tests/run.lua`, `luacheck .`, and
    `wowlua_ls check . --severity warning`, `stylua --check core modules tests`,
    and `bash checks/run-all.sh .` until all five pass.
-6. Add the module to the Status section of README.md.
+6. Add the module to the Modules table and the toggle table in
+   README.md, with its slash commands if it adds any.
 7. Commit as `feat:` and name the wiki principles the module
    serves in the commit body.

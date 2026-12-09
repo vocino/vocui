@@ -13,5 +13,5 @@ System Volume Information/
 # The vocui.wiki clone (vocino/vocui.wiki.git): the docs live there,
 # not here. Ignore the whole subfolder so the two repos never duplicate.
 wiki/
-# Local packager runs (release.sh builds here by default).
+# Local scratch for release experiments.
 .release/

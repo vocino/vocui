@@ -29,10 +29,10 @@ read_globals = {
   "Settings", "SettingsPanel",
   "UIParent",
   "hooksecurefunc",
-  -- Drawer and Consumables names follow. Verified against the Forever
-  -- build; see wiki/API-Ledger.md. GetProfessionInfo has no mirror row
-  -- at all, so the profession line degrades instead of erroring where
-  -- the client lacks it. Same for GetSpellBaseCooldown.
+  -- Drawer, Consumables, and XP names follow. Verified against the
+  -- Forever build; see wiki/API-Ledger.md. GetProfessionInfo has no
+  -- mirror row at all, so the profession line degrades instead of
+  -- erroring where the client lacks it.
   "C_ChatInfo",
   "C_Container",
   "C_CurrencyInfo",
@@ -77,7 +77,6 @@ read_globals = {
   "GetMacroBody",
   "GetNumSkillLines",
   "GetSkillLineInfo",
-  "GetSpellBaseCooldown",
   "IsInInstance",
   "GetMacroIndexByName",
   "GetMacroInfo",

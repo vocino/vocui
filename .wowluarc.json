@@ -68,7 +68,6 @@
       "GetProfessionInfo",
       "GetProfessions",
       "GetSkillLineInfo",
-      "GetSpellBaseCooldown",
       "GetSpellBookItemInfo",
       "InCombatLockdown",
       "IsControlKeyDown",
