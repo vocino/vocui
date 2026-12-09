@@ -29,3 +29,7 @@ modules/drawer/Parse.lua
 modules/drawer/Flyout.lua
 modules/drawer/Scan.lua
 modules/drawer/Editor.lua
+modules/xp/Xp.lua
+modules/xp/Estimate.lua
+modules/xp/Modes.lua
+modules/xp/Bar.lua

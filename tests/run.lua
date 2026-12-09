@@ -1690,5 +1690,824 @@ do -- describe stays quiet on empty bags, names the pick with its count
   )
 end
 
+-- XP module: the estimator, the readers, and the bar wiring
+local XP = {
+  "modules/xp/Xp.lua",
+  "modules/xp/Estimate.lua",
+  "modules/xp/Modes.lua",
+  "modules/xp/Bar.lua",
+}
+local function loadXp()
+  local ns = loadCore()
+  for _, file in ipairs(XP) do
+    assert(loadfile(file))("VocUI", ns)
+  end
+  return ns
+end
+
+do -- descriptor: the module contract, read straight off the registry
+  local ns = loadXp()
+  local d = ns.xp.descriptor
+  check("xp descriptor names the module", d.name == "xp" and d.title == "Experience")
+  check("xp toggle reads as a job", d.toggle == "XP Bar" and type(d.job) == "string")
+  check("xp defaults on with a leveled page", d.default == true and d.section == "Leveling")
+  check(
+    "xp descriptor wires the core",
+    type(d.opts) == "function"
+      and type(d.defaults) == "table"
+      and type(d.RowChanged) == "function"
+      and type(d.init) == "function"
+      and type(d.Slash) == "function"
+  )
+  local all = ns.modules.GetAll()
+  check("xp registers itself", all[#all].name == "xp")
+end
+
+do -- defaults: baked behavior, validated on read
+  local ns = loadXp()
+  local o = ns.xp.opts()
+  check(
+    "xp defaults bake the product",
+    o.enabled == true and o.shown == true and o.hideDefault == true and o.repMode == true
+  )
+  check(
+    "xp defaults stay quiet",
+    o.locked == false and o.followLatest == false and o.alwaysShow == false and o.announce == "off"
+  )
+  check(
+    "xp defaults name the readouts",
+    o.density == "standard" and o.display == "auto" and o.goal == "" and o.repPin == 0
+  )
+  check("xp anchors below center", o.point == "BOTTOM" and o.x == 0 and o.y == 100)
+  ns.db.modules.xp.point = "NOWHERE"
+  ns.db.modules.xp.announce = "yell"
+  ns.db.modules.xp.density = "ultra"
+  ns.db.modules.xp.display = "sideways"
+  local fixed = ns.xp.opts()
+  check(
+    "xp repairs bad option words",
+    fixed.point == "BOTTOM" and fixed.announce == "off" and fixed.density == "standard" and fixed.display == "auto"
+  )
+  check("xp density reads valid only", ns.xp.density() == "standard")
+  check("xp display reads valid only", ns.xp.display() == "auto")
+end
+
+do -- help: every line on the /vui xp grammar, usage on a typo
+  local ns = loadXp()
+  for _, line in ipairs(ns.xp.HELP) do
+    check("help line on the xp grammar: " .. line, line:sub(1, 7) == "/vui xp")
+  end
+  local said = capturePrint(function()
+    ns.xp.Slash("bogus")
+  end)
+  check("a typo teaches instead of acting", said[1] == "|cff66ccffVocUI|r: xp commands")
+  local periods = false
+  for _, line in ipairs(ns.xp.HELP) do
+    if line:sub(-1) == "." then
+      periods = true
+    end
+  end
+  check("help lines never end in a period", not periods)
+end
+
+do -- slash: free-text options apply live, typos teach
+  local ns = loadXp()
+  ns.db = { modules = { xp = {} } }
+  capturePrint(function()
+    ns.xp.init()
+  end)
+  local said = capturePrint(function()
+    ns.xp.Slash("density")
+  end)
+  check("density reports the default", said[1] == "|cff66ccffVocUI|r: bar text standard (minimal, standard, or full)")
+  capturePrint(function()
+    ns.xp.Slash("density full")
+  end)
+  check("density sets a valid word", ns.xp.opts().density == "full")
+  capturePrint(function()
+    ns.xp.Slash("density bogus")
+  end)
+  check("density keeps a bad word out", ns.xp.opts().density == "full")
+  capturePrint(function()
+    ns.xp.Slash("goal 50")
+  end)
+  check("goal sets a level number", ns.xp.opts().goal == "50" and ns.xp.goalTarget() == 50)
+  local goalSaid = capturePrint(function()
+    ns.xp.Slash("goal")
+  end)
+  check("goal reports itself", goalSaid[1] == "|cff66ccffVocUI|r: goal 50")
+  capturePrint(function()
+    ns.xp.Slash("goal clear")
+  end)
+  check("goal clears", ns.xp.opts().goal == "" and ns.xp.goalTarget() == nil)
+  local badGoal = capturePrint(function()
+    ns.xp.Slash("goal soon")
+  end)
+  check("goal teaches a bad number", badGoal[1] == "|cff66ccffVocUI|r: goal takes a level or rank number, or clear")
+  capturePrint(function()
+    ns.xp.Slash("announce party")
+  end)
+  check("announce sets a channel", ns.xp.announceChannel() == "party")
+  capturePrint(function()
+    ns.xp.Slash("display honor")
+  end)
+  check("display pins a bar", ns.xp.display() == "honor")
+  local badDisplay = capturePrint(function()
+    ns.xp.Slash("display sideways")
+  end)
+  check("display teaches a bad pin", badDisplay[1]:find("auto, xp, rep, or honor", 1, true) ~= nil)
+  capturePrint(function()
+    ns.xp.Slash("display auto")
+  end)
+end
+
+do -- announce routing: quiet by default, validated and deferred
+  local ns = loadXp()
+  ns.db = { modules = { xp = {} } }
+  check("dings stay local by default", ns.xp.announce("Ding 2") == "off")
+  check("no group means no route", ns.xp.sendRouted("party", "Ding 2") == "unavailable")
+  _G.IsInGuild = function()
+    return true
+  end
+  local sent = {}
+  _G.C_ChatInfo = {
+    SendChatMessage = function(text, chatType)
+      sent[#sent + 1] = chatType .. ":" .. text
+      return true
+    end,
+  }
+  ns.db.modules.xp.announce = "guild"
+  check("guild routes when joinable", ns.xp.announce("Ding 2") == "sent")
+  check("guild carries the bare fact", sent[1] == "GUILD:Ding 2")
+  _G.IsInGuild = nil
+  _G.C_ChatInfo = nil
+  check("guild without a guild is unavailable", ns.xp.sendRouted("guild", "Ding 2") == "unavailable")
+  _G.IsInGroup = function()
+    return true
+  end
+  _G.LE_PARTY_CATEGORY_HOME = 1
+  _G.LE_PARTY_CATEGORY_INSTANCE = 2
+  check("home group routes PARTY", ns.xp.groupCategory() == "PARTY")
+  _G.IsInGroup = nil
+  _G.LE_PARTY_CATEGORY_HOME, _G.LE_PARTY_CATEGORY_INSTANCE = nil, nil
+end
+
+do -- announce deferral and the taint watch
+  local ns = loadXp()
+  ns.db = { modules = { xp = {} } }
+  ns.db.modules.xp.announce = "party"
+  _G.IsInGroup = function()
+    return true
+  end
+  local sent = {}
+  _G.C_ChatInfo = {
+    SendChatMessage = function(text, chatType)
+      sent[#sent + 1] = chatType
+      return true
+    end,
+  }
+  _G.InCombatLockdown = function()
+    return true
+  end
+  check("combat defers the routed copy", ns.xp.announce("Ding 3") == "deferred" and #sent == 0)
+  check("combat holds the flush", ns.xp.flushAnnounce() == false)
+  _G.InCombatLockdown = function()
+    return false
+  end
+  check("regen releases the copy", ns.xp.flushAnnounce() == true and sent[1] == "PARTY")
+  ns.xp.onActionBlocked("Other", "SendChatMessage")
+  check("other addons never blame us", ns.xp.lastBlock == nil)
+  ns.xp.onActionBlocked("VocUI", "SendChatMessage")
+  check("our own block is recorded", ns.xp.lastBlock == "SendChatMessage")
+  _G.IsInGroup, _G.C_ChatInfo, _G.InCombatLockdown = nil, nil, nil
+end
+
+do -- estimator: windows, statuses, and the ETA basis
+  local ns = loadXp()
+  local function tracker()
+    return ns.xp.newTracker(0)
+  end
+  local tr = tracker()
+  check("empty awards add nothing", ns.xp.addAward(tr, 0, 0) == false)
+  check("negative awards add nothing", ns.xp.addAward(tr, 10, -5) == false)
+  check("awards land in the window", ns.xp.addAward(tr, 100, 60) == true)
+  local d, g = ns.xp.observe(tr, 100)
+  check("observation spans session start", d == 100 and g == 60)
+  local _, g2 = ns.xp.observe(tr, 700)
+  check("old awards expire past the window", g2 == 0)
+  local edge = tracker()
+  ns.xp.addAward(edge, 0, 50)
+  local _, g3 = ns.xp.observe(edge, 600)
+  check("session-start stamps are boundaries", g3 == 0)
+  local est = ns.xp.estimate(tracker(), 10, { level = 1, xp = 0, req = 100, capped = false }, false)
+  check("early data collects", est.status == "collecting" and est.xpPerHour == 0)
+  local paused = ns.xp.estimate(tracker(), 100, nil, true)
+  check("pause wins over everything", paused.status == "paused")
+  local capped = ns.xp.estimate(tracker(), 100, { level = 60, xp = 0, req = 1, capped = true }, false)
+  check("cap reads max level", capped.status == "capped")
+  local unknown = ns.xp.estimate(tracker(), 100, nil, false)
+  check("unknown snapshots are unavailable", unknown.status == "unavailable")
+  local full = tracker()
+  ns.xp.addAward(full, 650, 600)
+  ns.xp.addAward(full, 690, 600)
+  local ready = ns.xp.estimate(full, 700, { level = 1, xp = 0, req = 3600, capped = false }, false)
+  check("steady gains read ready", ready.status == "ready" and ready.xpPerHour == 7200)
+  check("full windows ETA the remainder", ready.etaSeconds == 1800)
+  local etaTr = ns.xp.newTracker(0, ns.xp.ETA_WINDOW)
+  ns.xp.addAward(etaTr, 300, 3600)
+  check("the longer basis matches the rate", ns.xp.etaSeconds(etaTr, 1100, 3600) == 900)
+  local quiet = tracker()
+  ns.xp.addAward(quiet, 800, 3600)
+  local idle = ns.xp.estimate(quiet, 1300, { level = 1, xp = 0, req = 7200, capped = false }, false)
+  check("quiet full windows read idle", idle.status == "idle")
+end
+
+do -- snapshots and gains: exact deltas, honest resyncs
+  local ns = loadXp()
+  local good = { level = 10, xp = 100, req = 1000, capped = false }
+  check("snapshots validate", ns.xp.validateSnapshot(good) == true)
+  check("wrong types never validate", ns.xp.validateSnapshot({ level = 10 }) == false)
+  check("same-level gains are exact", ns.xp.gain(good, { level = 10, xp = 250, req = 1000, capped = false }) == 150)
+  check("level-ups carry the remainder", ns.xp.gain(good, { level = 11, xp = 50, req = 1200, capped = false }) == 950)
+  check(
+    "losses resync instead of awarding",
+    ns.xp.gain(good, { level = 10, xp = 50, req = 1000, capped = false }) == nil
+  )
+  check("multi-level jumps resync", ns.xp.gain(good, { level = 12, xp = 0, req = 1, capped = false }) == nil)
+  check("gains to cap resync", ns.xp.gain(good, { level = 60, xp = 0, req = 1, capped = true }) == nil)
+end
+
+do -- format: compact bars, exact tooltips, honest ETAs
+  local ns = loadXp()
+  check("millions compact", ns.xp.fmt(1500000) == "1.5m")
+  check("thousands compact", ns.xp.fmt(144000) == "144k")
+  check("small counts stay whole", ns.xp.fmt(42) == "42")
+  check("tooltips comma-separate", ns.xp.commas(125400) == "125,400")
+  check("bad numbers read as a dash", ns.xp.commas(nil) == "-")
+  check("fresh gains read just now", ns.xp.ago(5) == "just now")
+  check("minutes ago", ns.xp.ago(150) == "2m ago")
+  check("sub-minute ETAs read under a minute", ns.xp.formatEta(30) == "<1m")
+  check("hour ETAs stay compact", ns.xp.formatEta(5400) == "1h30m")
+  check("bar ETAs breathe", ns.xp.formatEtaLong(5400) == "1h 30m")
+  check("bad ETAs read as a dash", ns.xp.formatEta(nil) == "-")
+  local est = { status = "ready", xpPerHour = 144000, etaSeconds = 1500, unit = nil }
+  check("titles pair pace and ETA", ns.xp.titleText(est) == "144k XP/hr · 25m")
+  check("bars join with a dash", ns.xp.barText(est) == "144k XP/hr - 25m")
+  local collecting = { status = "collecting", xpPerHour = nil, etaSeconds = nil }
+  check("no pace reads collecting", ns.xp.titleText(collecting) == "Collecting data")
+  check("paused reads paused", ns.xp.titleText({ status = "paused" }) == "Paused")
+  check("rep rates name rep", ns.xp.rateSuffix("Rep") == " Rep/hr")
+  check("rank rates name points", ns.xp.rateSuffix("Rank") == " Rank pts/hr")
+  check(
+    "progress lines name the level",
+    ns.xp.progressLine({ level = 10, xp = 45000, req = 100000, capped = false }) == "Level 10 · 45,000 / 100,000 (45%)"
+  )
+  check("rested rows name the reach", (ns.xp.restedText(300, 1000) or ""):find("300 XP %(30%%%)", 1) ~= nil)
+  check("no rested means no row", ns.xp.restedText(0, 1000) == nil)
+end
+
+do -- segments: stacked overlays, hard edges, honest overflow
+  local ns = loadXp()
+  local snap = { level = 10, xp = 45000, req = 100000, capped = false }
+  local seg = ns.xp.barSegments(snap, 30000, 10000)
+  check("progress fractions read", math.abs(seg.progress - 0.45) < 1e-9)
+  check("quest XP stacks first", math.abs(seg.questEnd - 0.55) < 1e-9)
+  check("rested reach stacks last", math.abs(seg.restedEnd - 0.85) < 1e-9)
+  check("no overflow mid-level", seg.restedOverflow == false)
+  local over = ns.xp.barSegments(snap, 90000, 0)
+  check("overflow reads native-semantics", over.restedOverflow == true and over.restedEnd == 1)
+  check("capped snapshots have no bar", ns.xp.barSegments({ level = 60, xp = 0, req = 1, capped = true }, 0, 0) == nil)
+  check("unknown snapshots have no bar", ns.xp.barSegments(nil, 0, 0) == nil)
+  local o = { alwaysShow = false }
+  local est = { status = "ready", xpPerHour = 144000, etaSeconds = 1500 }
+  check("minimal is percent only", ns.xp.xpLabel({ alwaysShow = false }, est, snap, seg) ~= nil)
+  ns.db = { modules = { xp = { density = "minimal" } } }
+  check("minimal label is percent", ns.xp.xpLabel(o, est, snap, seg) == "45%")
+  ns.db.modules.xp.density = "full"
+  local full = ns.xp.xpLabel(o, est, snap, seg)
+  check("full adds exact numbers", full:find("45k/100k", 1, true) ~= nil)
+  ns.db = nil
+end
+
+do -- rep and rank math: every kind normalizes, gains stay exact
+  local ns = loadXp()
+  local fd = {
+    factionID = 7,
+    name = "Court",
+    reaction = 5,
+    currentReactionThreshold = 12000,
+    nextReactionThreshold = 21000,
+    currentStanding = 15000,
+  }
+  check("faction rows validate", ns.xp.validRepRow(fd) == true)
+  check("headers without rep do not", ns.xp.validRepRow({ factionID = 8, name = "H", isHeader = true }) == false)
+  local standing = ns.xp.repStandardProgress(fd)
+  check("standing reads in-level", standing.have == 3000 and standing.need == 9000)
+  local cappedFd = {
+    factionID = 7,
+    name = "Court",
+    reaction = 8,
+    currentReactionThreshold = 0,
+    nextReactionThreshold = 999,
+    currentStanding = 999,
+  }
+  check("exalted caps", ns.xp.repStandardProgress(cappedFd).capped == true)
+  local renownFd = { factionID = 9, name = "Wardens", currentStanding = 1000 }
+  local renown = ns.xp.repRenownProgress(renownFd, { renownLevel = 4, renownLevelThreshold = 2500 }, false)
+  check("renown reads raw", renown.have == 1000 and renown.need == 2500 and renown.level == 4)
+  local maxRenown = ns.xp.repRenownProgress(renownFd, { renownLevel = 10, renownLevelThreshold = 2500 }, true)
+  check("max renown caps", maxRenown.capped == true)
+  local paragon = ns.xp.repParagonProgress(fd, 32500, 10000, false)
+  check("paragon reads the cycle", paragon.have == 2500 and paragon.capped == false)
+  local pending = ns.xp.repParagonProgress(fd, 32500, 10000, true)
+  check("pending rewards pin full", pending.have == 10000 and pending.pending == true)
+  local friendFd = { factionID = 11, name = "Nomi" }
+  local friend = ns.xp.repFriendshipProgress(
+    friendFd,
+    { reaction = "Best Friend", reactionThreshold = 0, nextThreshold = 8400, standing = 4200 },
+    { currentLevel = 3 }
+  )
+  check("friendship reads ranks", friend.have == 4200 and friend.level == 3)
+  local bestFriend = ns.xp.repFriendshipProgress(
+    friendFd,
+    { reaction = "Best Friend", nextThreshold = nil },
+    { currentLevel = 6 }
+  )
+  check("max friendship caps", bestFriend.capped == true)
+  local after = { id = 7, kind = "standing", level = 5, have = 1000, need = 9000, capped = false }
+  local before = { id = 7, kind = "standing", level = 5, have = 500, need = 9000, capped = false }
+  check("rep gains are exact", ns.xp.repGain(before, after) == 500)
+  local rankUp = {
+    id = 7,
+    kind = "standing",
+    level = 6,
+    levelLabel = "Honored",
+    have = 200,
+    need = 9000,
+    capped = false,
+    name = "Court",
+  }
+  check("rank-ups carry over", ns.xp.repGain(before, rankUp) == 8700)
+  local stranger = { id = 8, kind = "standing", level = 5, have = 1000, need = 9000, capped = false }
+  check("faction swaps resync", ns.xp.repGain(before, stranger) == nil)
+  local parBefore = { id = 7, kind = "paragon", raw = 32000 }
+  local parAfter = { id = 7, kind = "paragon", raw = 32500 }
+  check("paragon gains read lifetime", ns.xp.repGain(parBefore, parAfter) == 500)
+  check("rep labels name the faction", ns.xp.repBarLabel(standing):find("Court", 1, true) ~= nil)
+  check("untracked labels guide", ns.xp.repBarLabel(nil) == "No faction tracked")
+  check("stats name the next rank", (ns.xp.repStatsLine(standing) or ""):find("Honored", 1, true) ~= nil)
+  local hBefore = { level = 2, have = 100, need = 500, kind = "rank", capped = false }
+  local hAfter = { level = 2, have = 300, need = 500, kind = "rank", capped = false }
+  check("rank gains are exact", ns.xp.honorGain(hBefore, hAfter) == 200)
+  check(
+    "rank-ups announce",
+    ns.xp.honorLevelMessage(hBefore, { level = 3, have = 0, need = 500, kind = "rank", capped = false }) == "rank 3"
+  )
+  check("rank bars name the rank", ns.xp.honorBarLabel(hAfter):find("Rank 2", 1, true) ~= nil)
+  check("faction rank-ups announce", ns.xp.repRankMessage(before, rankUp) == "rank up with Court: honored")
+  check(
+    "paragon rewards announce",
+    ns.xp.repRankMessage(
+      { id = 7, kind = "paragon", pending = false },
+      { id = 7, kind = "paragon", pending = true, name = "Court" }
+    ) == "paragon reward ready with Court"
+  )
+end
+
+do -- goal lines: honest approximations, cleared on arrival
+  local ns = loadXp()
+  ns.db = { modules = { xp = { goal = "50" } } }
+  local snap = { level = 10, xp = 45000, req = 100000, capped = false }
+  local est = { status = "ready", xpPerHour = 144000, etaSeconds = 1500, remainingXp = 55000 }
+  local line = ns.xp.goalLineXP(snap, est, 0, 0)
+  check("goal lines name the target", (line or ""):find("Goal 50", 1, true) ~= nil)
+  local banked = ns.xp.goalLineXP(snap, est, 20000, 2)
+  check("goal lines count turn-ins", (banked or ""):find("turn-ins", 1, true) ~= nil)
+  local progress = {
+    kind = "standing",
+    level = 5,
+    levelLabel = "Honored",
+    have = 3000,
+    need = 9000,
+    capped = false,
+    name = "Court",
+  }
+  local repLine = ns.xp.goalLineRep(progress, est)
+  check("rep goals name the rank", (repLine or ""):find("Goal", 1, true) ~= nil)
+  check("paragon never takes a goal", ns.xp.goalLineRep({ kind = "paragon", capped = false }, est) == nil)
+  local cleared = capturePrint(function()
+    ns.xp.checkGoalReachedXP({ level = 50, xp = 0, req = 100000, capped = false })
+  end)
+  check("reached goals clear with a fact", ns.xp.opts().goal == "" and cleared[1]:find("goal reached", 1, true) ~= nil)
+  ns.db.modules.xp.goal = "6"
+  local repCleared = capturePrint(function()
+    ns.xp.checkGoalReachedRep({ kind = "standing", level = 6, name = "Court", capped = false })
+  end)
+  check("reached rep goals clear", ns.xp.opts().goal == "" and #repCleared == 1)
+  ns.db = nil
+end
+
+do -- aura readers: live effects list, missing effects hint
+  local ns = loadXp()
+  ns.db = { modules = { xp = {} } }
+  check("the registry ships forever entries only", #ns.xp.REGISTRY == 2)
+  local noAura = ns.xp.bonusLines("xp")
+  check("no aura means no bonus", #noAura == 0)
+  local missing = ns.xp.missingLines("xp")
+  check(
+    "missing effects name their fix",
+    #missing == 2 and missing[1]:find("cooked food with +5% kill XP", 1, true) ~= nil
+  )
+  _G.C_UnitAuras = {
+    GetAuraDataBySpellName = function(unit, spellName)
+      if spellName == "Well Fed" then
+        return { expirationTime = 1000 }
+      end
+      return nil
+    end,
+  }
+  _G.GetTime = function()
+    return 900
+  end
+  local fed = ns.xp.bonusLines("xp")
+  check("live buffs list with time", #fed == 1 and fed[1]:find("+5% Well Fed", 1, true) ~= nil)
+  local stillMissing = ns.xp.missingLines("xp")
+  check("live buffs leave the missing list", #stillMissing == 1 and stillMissing[1]:find("Well-Rested", 1, true) ~= nil)
+  _G.IsInInstance = function()
+    return true
+  end
+  local blind = ns.xp.missingLines("xp")
+  check("instances scan instead of guessing", #blind == 1 and blind[1]:find("unavailable in instances", 1, true) ~= nil)
+  _G.C_UnitAuras, _G.GetTime, _G.IsInInstance = nil, nil, nil
+end
+
+do -- quest, rested, and combat signals read guarded
+  local ns = loadXp()
+  ns.db = { modules = { xp = {} } }
+  check("no quest API means no overlay", ns.xp.scanQuestXp() == 0)
+  check("no exhaustion API means no rested", ns.xp.restedAmount() == nil)
+  local selected, log = 0, {}
+  _G.C_QuestLog = {
+    GetNumQuestLogEntries = function()
+      return 2
+    end,
+    GetInfo = function(i)
+      if i == 1 then
+        return { questID = 7 }
+      end
+      return { isHeader = true }
+    end,
+    ReadyForTurnIn = function(id)
+      return id == 7
+    end,
+    GetSelectedQuest = function()
+      return selected
+    end,
+    SetSelectedQuest = function(id)
+      selected = id
+      log[#log + 1] = id
+    end,
+  }
+  _G.GetQuestLogRewardXP = function()
+    return 250
+  end
+  local banked, ready = ns.xp.scanQuestXp()
+  check("ready quests bank their payout", banked == 250 and ready == 1)
+  check("an empty selection stays on the ready quest", selected == 7 and #log == 1)
+  selected = 5
+  ns.xp.scanQuestXp()
+  check("the scan restores the selection", selected == 5 and log[#log] == 5)
+  _G.C_QuestLog, _G.GetQuestLogRewardXP = nil, nil
+  _G.GetXPExhaustion = function()
+    return 500
+  end
+  check("rested reads the pool", ns.xp.restedAmount() == 500)
+  _G.IsXPUserDisabled = function()
+    return true
+  end
+  check("disabled XP hides rested", ns.xp.restedAmount() == nil)
+  _G.GetXPExhaustion, _G.IsXPUserDisabled = nil, nil
+  check("no combat API reads calm", ns.xp.inCombat() == false and ns.xp.inBattleground() == false)
+  _G.InCombatLockdown = function()
+    return true
+  end
+  check("lockdown reads busy", ns.xp.inCombat() == true)
+  _G.InCombatLockdown = nil
+end
+
+do -- bag hints: food in bags names the fix
+  local ns = loadXp()
+  ns.db = { modules = { xp = {} } }
+  check("no container API means no food", ns.xp.foodInBags() == false)
+  _G.C_Container = {
+    GetContainerNumSlots = function()
+      return 1
+    end,
+    GetContainerItemLink = function()
+      return "item:111"
+    end,
+  }
+  _G.C_Item = {
+    GetItemInfoInstant = function()
+      return nil, nil, nil, nil, nil, 0, 5
+    end,
+  }
+  check("food in bags reads", ns.xp.foodInBags() == true)
+  local missing = ns.xp.missingLines("xp")
+  check("bagged food names the bags", missing[1]:find("food in bags", 1, true) ~= nil)
+  _G.C_Container, _G.C_Item = nil, nil
+end
+
+do -- reputation tracking: watched, pinned, and latest gains
+  local ns = loadXp()
+  ns.db = { modules = { xp = {} } }
+  local watched = {
+    factionID = 1,
+    name = "Watched",
+    reaction = 5,
+    currentReactionThreshold = 0,
+    nextReactionThreshold = 1000,
+    currentStanding = 100,
+  }
+  _G.C_Reputation = {
+    GetWatchedFactionData = function()
+      return watched
+    end,
+    GetFactionDataByID = function(id)
+      if id == 1 then
+        return watched
+      end
+      if id == 2 then
+        return {
+          factionID = 2,
+          name = "Pinned",
+          reaction = 4,
+          currentReactionThreshold = 0,
+          nextReactionThreshold = 1000,
+          currentStanding = 10,
+        }
+      end
+      return nil
+    end,
+    GetNumFactions = function()
+      return 1
+    end,
+    GetFactionDataByIndex = function(i)
+      if i == 1 then
+        return watched
+      end
+      return nil
+    end,
+  }
+  check("watched factions read live", (ns.xp.readRepProgress(1) or {}).name == "Watched")
+  check("missing factions read nil", ns.xp.readRepProgress(99) == nil)
+  check("names resolve case-insensitively", ns.xp.findFactionByName("watched") == 1)
+  check("unknown names resolve nil", ns.xp.findFactionByName("nobody") == nil)
+  local first = ns.xp.resolveRepFaction()
+  check("resolution follows watched first", first == 1 and ns.xp.repFollowingWatched() == true)
+  ns.db.modules.xp.repPin = 2
+  local pinned = ns.xp.resolveRepFaction()
+  check("pins win over watched", pinned == 2 and ns.xp.repPinned() == 2)
+  ns.db.modules.xp.repPin = 0
+  ns.db.modules.xp.followLatest = true
+  ns.xp.noteRepGain(1)
+  local latest = ns.xp.resolveRepFaction()
+  check("follow-latest follows gains", latest == 1)
+  check("re-resolution is quiet when nothing moves", ns.xp.maybeSwitchRep() == false)
+  _G.C_Reputation = nil
+  ns.db = nil
+end
+
+do -- rank points and honor currency read guarded
+  local ns = loadXp()
+  ns.db = { modules = { xp = {} } }
+  check("no major-faction API means no rank", ns.xp.readRankPointsProgress() == nil)
+  _G.C_MajorFactions = {
+    GetMajorFactionProgressionInfo = function(id)
+      if id == 2800 then
+        return { renownLevel = 2, renownReputationEarned = 100, renownLevelThreshold = 500 }
+      end
+      return nil
+    end,
+  }
+  local rank = ns.xp.readRankPointsProgress()
+  check("rank reads the sheet faction", rank.level == 2 and rank.have == 100 and rank.need == 500)
+  check("no currency API means no line", ns.xp.honorCurrencyLine(100) == nil)
+  _G.C_CurrencyInfo = {
+    GetCurrencyInfo = function(id)
+      if id == 1792 then
+        return { quantity = 50 }
+      end
+      return nil
+    end,
+  }
+  check("currency stocks read", ns.xp.readHonorCurrency() == 50)
+  _G.C_MajorFactions, _G.C_CurrencyInfo = nil, nil
+end
+
+do -- migration: a standalone VocXP profile carries across once
+  local ns = loadXp()
+  ns.db = {}
+  _G.VocXPDB = { shown = false, point = "TOP", x = 5, density = "full" }
+  capturePrint(function()
+    ns.xp.init()
+  end)
+  check("migration keeps the bar's habits", ns.xp.opts().shown == false and ns.xp.opts().point == "TOP")
+  check("migration keeps numbers", ns.xp.opts().x == 5 and ns.xp.opts().density == "full")
+  ns.db.modules.xp.shown = true
+  _G.VocXPDB = { shown = false }
+  capturePrint(function()
+    ns.xp.init()
+  end)
+  check("migration never overwrites", ns.xp.opts().shown == true)
+  _G.VocXPDB = nil
+  ns.db = nil
+end
+
+do -- lifecycle: init, toggle, pause, and reset run headless
+  local now = 1000
+  _G.GetTime = function()
+    return now
+  end
+  _G.UnitXP = function()
+    return 100
+  end
+  _G.UnitXPMax = function()
+    return 1000
+  end
+  _G.UnitLevel = function()
+    return 10
+  end
+  _G.GetMaxPlayerLevel = function()
+    return 60
+  end
+  _G.GetMaxLevelForPlayerExpansion = function()
+    return 60
+  end
+  local ns = loadXp()
+  ns.db = { modules = { xp = {} } }
+  local built = #mock.frames
+  capturePrint(function()
+    ns.xp.init()
+  end)
+  check("init enters xp mode leveling", ns.xp.getMode() == "xp" and ns.xp.isPaused() == false)
+  local frame = mock.frames[built + 1]
+  check("init builds one frame", frame ~= nil and frame.scripts.OnEvent ~= nil)
+  local hidden = capturePrint(function()
+    ns.xp.Slash("")
+  end)
+  check("bare slash hides the bar", ns.xp.opts().shown == false and hidden[1]:find("hidden", 1, true) ~= nil)
+  local locked = capturePrint(function()
+    ns.xp.Slash("lock")
+  end)
+  check("lock says so", ns.xp.opts().locked == true and locked[1]:find("locked", 1, true) ~= nil)
+  capturePrint(function()
+    ns.xp.Slash("lock")
+  end)
+  local paused = capturePrint(function()
+    ns.xp.Slash("pause")
+  end)
+  check("pause says so", ns.xp.isPaused() == true and paused[1]:find("paused", 1, true) ~= nil)
+  now = 1100
+  _G.UnitXP = function()
+    return 200
+  end
+  frame.scripts.OnEvent(frame, "PLAYER_XP_UPDATE")
+  check("paused updates award nothing", ns.xp.sessionStats(now).xp == 0)
+  capturePrint(function()
+    ns.xp.Slash("pause")
+  end)
+  now = 1200
+  _G.UnitXP = function()
+    return 300
+  end
+  frame.scripts.OnEvent(frame, "PLAYER_XP_UPDATE")
+  local stats = ns.xp.sessionStats(now)
+  check("resumed updates award", stats.xp == 100)
+  _G.UnitLevel = function()
+    return 11
+  end
+  local ding = capturePrint(function()
+    frame.scripts.OnEvent(frame, "PLAYER_XP_UPDATE")
+  end)
+  check("dings print once", ding[1]:find("Ding 11", 1, true) ~= nil)
+  frame.scripts.OnEvent(frame, "PLAYER_LEVEL_UP")
+  local reset = capturePrint(function()
+    ns.xp.Slash("reset")
+  end)
+  check("reset restarts the session", reset[1]:find("session reset", 1, true) ~= nil)
+  local diag = capturePrint(function()
+    ns.xp.Slash("diag")
+  end)
+  check("diag dumps the snapshot", diag[1]:find("diag level 11", 1, true) ~= nil)
+  ns.db.modules.xp.enabled = false
+  local off = capturePrint(function()
+    ns.xp.RowChanged("enabled")
+  end)
+  check("the toggle stops the module", ns.xp.getMode() == "dormant" and off[1]:find("xp module off", 1, true) ~= nil)
+  ns.db.modules.xp.enabled = true
+  local on = capturePrint(function()
+    ns.xp.RowChanged("enabled")
+  end)
+  check("the toggle restarts the module", on[1]:find("xp module on", 1, true) ~= nil)
+  _G.GetTime, _G.UnitXP, _G.UnitXPMax, _G.UnitLevel = nil, nil, nil, nil
+  _G.GetMaxPlayerLevel, _G.GetMaxLevelForPlayerExpansion = nil, nil
+  ns.db = nil
+end
+
+do -- rep mode: cap pivots the bar, pins hold it
+  _G.GetMaxPlayerLevel = function()
+    return 60
+  end
+  _G.GetMaxLevelForPlayerExpansion = function()
+    return 60
+  end
+  _G.UnitXP = function()
+    return 0
+  end
+  _G.UnitXPMax = function()
+    return 100000000
+  end
+  _G.UnitLevel = function()
+    return 60
+  end
+  _G.C_Reputation = {
+    GetWatchedFactionData = function()
+      return nil
+    end,
+    GetNumFactions = function()
+      return 0
+    end,
+  }
+  local ns = loadXp()
+  ns.db = { modules = { xp = {} } }
+  local said = capturePrint(function()
+    ns.xp.init()
+  end)
+  check("cap enters rep mode", ns.xp.getMode() == "rep")
+  local announced = false
+  for _, line in ipairs(said) do
+    if line:find("tracking reputation", 1, true) then
+      announced = true
+    end
+  end
+  check("rep mode announces once", announced)
+  local off = capturePrint(function()
+    ns.xp.Slash("rep")
+  end)
+  check("rep toggles off to dormant", ns.xp.getMode() == "dormant" and off[1]:find("off", 1, true) ~= nil)
+  _G.GetMaxPlayerLevel, _G.GetMaxLevelForPlayerExpansion = nil, nil
+  _G.UnitXP, _G.UnitXPMax, _G.UnitLevel, _G.C_Reputation = nil, nil, nil, nil
+  ns.db = nil
+end
+
+do -- settings: the toggle gathers on the Leveling page
+  local ns = loadXp()
+  ns.db = {}
+  local pages = {}
+  _G.Settings = {
+    RegisterVerticalLayoutCategory = function(name)
+      return {
+        name = name,
+        GetID = function()
+          return 7
+        end,
+      }
+    end,
+    RegisterAddOnCategory = function() end,
+    RegisterVerticalLayoutSubcategory = function(parent, name)
+      pages[#pages + 1] = name
+      return { name = name }
+    end,
+    RegisterAddOnSetting = function(page, tag, key, state, vartype, label, default)
+      return { tag = tag, key = key }
+    end,
+    CreateCheckbox = function()
+      return {}
+    end,
+    CreateSlider = function() end,
+    CreateSliderOptions = function() end,
+    CreateDropdown = function() end,
+    CreateControlTextContainer = function() end,
+    OpenToCategory = function() end,
+  }
+  _G.SettingsPanel = {
+    GetLayout = function()
+      return { AddInitializer = function() end }
+    end,
+  }
+  ns.xp.init()
+  ns.settings.Init()
+  local leveled = false
+  for _, name in ipairs(pages) do
+    if name == "Leveling" then
+      leveled = true
+    end
+  end
+  check("xp gathers on a Leveling page", leveled)
+  _G.Settings, _G.SettingsPanel = nil, nil
+  ns.db = nil
+end
+
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail > 0 and 1 or 0)

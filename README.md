@@ -55,14 +55,21 @@ help instead of changing anything.
 | `/vui help` | List commands |
 | `/vui drawer refresh` | Rebuild every drawer now |
 | `/vui drawer survey` | List drawer macros and their buttons |
+| `/vui xp` | Show or hide the XP bar |
+| `/vui xp lock` | Lock or unlock the bar position |
+| `/vui xp pause` | Pause or resume tracking |
+| `/vui xp reset` | Restart the session |
+| `/vui xp goal 50` | Set a target level or rank (clear drops it) |
+| `/vui xp help` | List every xp subcommand |
 
-Find each module's master toggle on the Action Bars page
-(Settings > AddOns > VocUI > Action Bars):
+Find each module's master toggle on its section page
+(Settings > AddOns > VocUI > Action Bars, > Leveling):
 
 | Toggle | Module | Default |
 |---|---|---|
 | Drawers | Drawer | On |
 | Auto Consumables | Consumables | On |
+| XP Bar | Experience | On |
 
 ## Modules
 
@@ -70,6 +77,7 @@ Find each module's master toggle on the Action Bars page
 |---|---|
 | Drawer (`modules/drawer/`) | A macro carrying `#vui:drawer` (legacy `#plumber:drawer` still works) pops a secure flyout, one button per `#/command` line: spells, items, mounts, pets, profession spells, plain macros. |
 | Consumables (`modules/consumables/`) | Five General Macros that always use the best available item or spell in your bags: AutoPotion, AutoManaPotion, AutoFood, AutoDrink, AutoBandage. You press the key; the module keeps the macro text. AutoFood prefers Well Fed food. |
+| Experience (`modules/xp/`) | Rolling XP per hour and time to level on a Blizzard-native bar, with rested and banked quest XP overlays, active bonus lines, and reputation tracking at max level. |
 
 Each new module lands with its row in this table.
 
