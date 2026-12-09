@@ -2,13 +2,13 @@ local _, ns = ...
 local consumables = {}
 ns.consumables = consumables
 
--- Consumables: General Macros that always use the best available
--- item or spell in the player's bags. The player presses the key; the
--- module keeps the macro text. Five macros: AutoPotion, AutoManaPotion,
--- AutoFood, AutoDrink, AutoBandage. The master toggle lives on the
--- Action Bars section page; everything else is baked in: Well Fed
--- first for food, every known heal in the potion order, rejuvenation
--- counted.
+-- Consumables: character-specific macros that always use the best
+-- available item or spell in the player's bags. The player presses
+-- the key; the module keeps the macro text. Five macros: AutoPotion,
+-- AutoManaPotion, AutoFood, AutoDrink, AutoBandage. The master toggle
+-- lives on the Action Bars section page; everything else is baked in:
+-- Well Fed first for food, every known heal in the potion order,
+-- rejuvenation counted.
 
 consumables.SECTION = "modules.consumables"
 consumables.MACROS = { "AutoPotion", "AutoManaPotion", "AutoFood", "AutoDrink", "AutoBandage" }

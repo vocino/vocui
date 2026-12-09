@@ -98,6 +98,7 @@ read_globals = {
   "MAX_REPUTATION_REACTION",
   "MacroSaveButton",
   "MAX_ACCOUNT_MACROS",
+  "MAX_CHARACTER_MACROS",
   "NUM_BAG_SLOTS",
   "ShouldRestedXpBarDisplayWhenOverflowing",
   "STATUS_BAR_CONTAINER_WIDTH",

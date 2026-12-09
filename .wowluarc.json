@@ -83,6 +83,7 @@
       "MacroFrameText",
       "MacroSaveButton",
       "MAX_ACCOUNT_MACROS",
+      "MAX_CHARACTER_MACROS",
       "MAX_REPUTATION_REACTION",
       "NUM_BAG_SLOTS",
       "ShouldRestedXpBarDisplayWhenOverflowing",

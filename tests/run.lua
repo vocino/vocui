@@ -1395,8 +1395,10 @@ do
   _G.GetNumMacros = function()
     return 1, 0
   end
-  _G.CreateMacro = function(name, icon, body)
+  local perChar = {}
+  _G.CreateMacro = function(name, icon, body, perCharacter)
     edited[name] = body
+    perChar[name] = perCharacter
     return 5
   end
   _G.EditMacro = function(index, name, icon, body)
@@ -1439,6 +1441,7 @@ do
   Scan.init()
   check("init builds the scanner", Scan.frame ~= nil)
   check("refresh writes new macros", Scan.refresh() == true and type(edited["AutoPotion"]) == "string")
+  check("new macros are character-specific", perChar["AutoPotion"] == true and perChar["AutoFood"] == true)
   local firstWrite = edited["AutoFood"]
   Scan.refresh()
   check("unchanged macros are not rewritten", edited["AutoFood"] == firstWrite)
@@ -1459,8 +1462,9 @@ do
   _G.GetMacroIndexByName = function(name)
     return 0
   end
+  _G.MAX_CHARACTER_MACROS = 18
   _G.GetNumMacros = function()
-    return 120, 0
+    return 0, 18
   end
   _G.InCombatLockdown = function()
     return false
@@ -1491,7 +1495,7 @@ do
   local saidAgain = #said
   Scan.refresh()
   check("full slots warn only once", #said == saidAgain)
-  _G.GetMacroIndexByName, _G.GetNumMacros = nil, nil
+  _G.GetMacroIndexByName, _G.GetNumMacros, _G.MAX_CHARACTER_MACROS = nil, nil, nil
   _G.InCombatLockdown, _G.GetBuildInfo, _G.C_Item, _G.C_Spell = nil, nil, nil, nil
   _G.UnitClass, _G.UnitLevel, _G.C_Map, _G.C_AddOns = nil, nil, nil, nil
 end

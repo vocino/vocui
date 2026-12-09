@@ -327,6 +327,11 @@ local function writeMegamacro(mega, name, text)
   return false
 end
 
+-- New macros are character-specific (CreateMacro's per-character
+-- flag), so each character keeps its own best-item text instead of
+-- sharing one General macro that only fits whoever logged in last.
+-- Macros that already exist keep their slot: an edit never moves a
+-- macro between General and character-specific.
 local function standardMacro(name, text, icon)
   if type(GetMacroIndexByName) ~= "function" then
     return false
@@ -341,15 +346,17 @@ local function standardMacro(name, text, icon)
     end
     return true
   end
-  local account = 0
+  local character = 0
   if type(GetNumMacros) == "function" then
-    local ok, a = pcall(GetNumMacros)
-    if ok and type(a) == "number" then
-      account = a
+    local ok, _, c = pcall(GetNumMacros)
+    if ok and type(c) == "number" then
+      character = c
     end
   end
-  local maxAccount = (type(MAX_ACCOUNT_MACROS) == "number") and MAX_ACCOUNT_MACROS or 120
-  if account >= maxAccount then
+  -- The mirror's MacroConstantsDocumentation pins 30 for this
+  -- build; the bare global is the older clients' spelling.
+  local maxCharacter = (type(MAX_CHARACTER_MACROS) == "number") and MAX_CHARACTER_MACROS or 30
+  if character >= maxCharacter then
     if not warnedFull[name] then
       warnedFull[name] = true
       say("no room for " .. name)
@@ -359,7 +366,7 @@ local function standardMacro(name, text, icon)
   if type(CreateMacro) ~= "function" then
     return false
   end
-  local ok, newIndex = pcall(CreateMacro, name, icon or 134400, text)
+  local ok, newIndex = pcall(CreateMacro, name, icon or 134400, text, true)
   if ok and newIndex then
     written[name] = text
     return true

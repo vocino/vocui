@@ -76,7 +76,7 @@ Find each module's master toggle on its section page
 | Module | What you get |
 |---|---|
 | Drawer (`modules/drawer/`) | A macro carrying `#vui:drawer` (legacy `#plumber:drawer` still works) pops a secure flyout, one button per `#/command` line: spells, items, mounts, pets, profession spells, plain macros. |
-| Consumables (`modules/consumables/`) | Five General Macros that always use the best available item or spell in your bags: AutoPotion, AutoManaPotion, AutoFood, AutoDrink, AutoBandage. You press the key; the module keeps the macro text. AutoFood prefers Well Fed food. |
+| Consumables (`modules/consumables/`) | Five character-specific macros that always use the best available item or spell in your bags: AutoPotion, AutoManaPotion, AutoFood, AutoDrink, AutoBandage. You press the key; the module keeps the macro text. AutoFood prefers Well Fed food. |
 | Experience (`modules/xp/`) | Rolling XP per hour and time to level on a Blizzard-native bar, with rested and banked quest XP overlays, active bonus lines, and reputation tracking at max level. |
 
 Each new module lands with its row in this table.
