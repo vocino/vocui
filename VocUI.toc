@@ -23,6 +23,9 @@ core/Modules.lua
 core/Settings.lua
 core/Slash.lua
 core/Main.lua
+modules/ammo/Ammo.lua
+modules/ammo/Data.lua
+modules/ammo/Scan.lua
 modules/consumables/Consumables.lua
 modules/consumables/Data.lua
 modules/consumables/Build.lua

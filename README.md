@@ -2,7 +2,7 @@
 
 One addon package for World of Warcraft: Forever. It gives you flyout
 drawers from macro directives, five best-item consumable macros, and
-a rolling XP/hr bar, under one settings tree and one slash command.
+a rolling XP/hr bar, and hands-free ammo refills on a Hunter, under one settings tree and one slash command.
 
 Built for one player (a Troll Warlock and a Human Hunter, leveling
 first). MIT licensed: fork it freely. There is no support queue and no
@@ -55,6 +55,7 @@ help instead of changing anything.
 | `/vui help` | List commands |
 | `/vui drawer refresh` | Rebuild every drawer now |
 | `/vui drawer survey` | List drawer macros and their buttons |
+| `/vui ammo fill` | Buy the best projectiles for quiver or pouch slots |
 | `/vui xp` | Show or hide the XP bar |
 | `/vui xp lock` | Lock or unlock the bar position |
 | `/vui xp pause` | Pause or resume tracking |
@@ -69,6 +70,7 @@ Find each module's master toggle on its section page
 |---|---|---|
 | Drawers | Drawer | On |
 | Auto Consumables | Consumables | On |
+| Auto Ammo | Ammo | On |
 | XP Bar | Experience | On |
 
 ## Modules
@@ -76,6 +78,7 @@ Find each module's master toggle on its section page
 | Module | What you get |
 |---|---|
 | Drawer (`modules/drawer/`) | A macro carrying `#vui:drawer` (legacy `#plumber:drawer` still works) pops a secure flyout, one button per `#/command` line: spells, items, mounts, pets, profession spells, plain macros. |
+| Ammo (`modules/ammo/`) | Buys the best arrows or bullets at each vendor for quiver or pouch slots, Hunter only |
 | Consumables (`modules/consumables/`) | Five character-specific macros that always use the best available item or spell in your bags: AutoPotion, AutoManaPotion, AutoFood, AutoDrink, AutoBandage. You press the key; the module keeps the macro text. AutoFood prefers Well Fed food. |
 | Experience (`modules/xp/`) | Rolling XP per hour and time to level on a Blizzard-native bar, with rested and banked quest XP overlays, active bonus lines, and reputation tracking at max level. |
 

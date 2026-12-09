@@ -2765,5 +2765,440 @@ do -- settings: the toggle gathers on the Leveling page
   ns.db = nil
 end
 
+-- Ammo module: hunter-only projectile refill
+local AMMO = {
+  "modules/ammo/Ammo.lua",
+  "modules/ammo/Data.lua",
+  "modules/ammo/Scan.lua",
+}
+local function loadAmmo()
+  local ns = loadCore()
+  for _, file in ipairs(AMMO) do
+    assert(loadfile(file))("VocUI", ns)
+  end
+  return ns
+end
+
+do -- descriptor: the module contract, read straight off the registry
+  local ns = loadAmmo()
+  local d = ns.ammo.descriptor
+  check("ammo descriptor names the module", d.name == "ammo" and d.title == "Ammo")
+  check("ammo toggle reads as a job", d.toggle == "Auto Ammo" and type(d.job) == "string")
+  check("ammo defaults on with a Gear page", d.default == true and d.section == "Gear")
+  check(
+    "ammo descriptor wires the core",
+    type(d.opts) == "function"
+      and type(d.defaults) == "table"
+      and type(d.RowChanged) == "function"
+      and type(d.init) == "function"
+      and type(d.Slash) == "function"
+  )
+  check("ammo validity hides non-hunters", type(d.IsAvailable) == "function")
+  local all = ns.modules.GetAll()
+  check("ammo registers itself", all[#all].name == "ammo")
+  ns.db = nil
+end
+
+do -- validity: hunters only, a missing API reads as not-a-hunter
+  local ns = loadAmmo()
+  ns.db = {}
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  check("a hunter is available", ns.ammo.IsAvailable() == true)
+  _G.UnitClass = function()
+    return "Warlock", "WARLOCK"
+  end
+  check("a warlock is hidden", ns.ammo.IsAvailable() == false)
+  _G.UnitClass = nil
+  check("a missing API stays hidden", ns.ammo.IsAvailable() == false)
+  ns.db = nil
+end
+
+do -- data: priority lists strongest first, one gold stays home
+  local ns = loadAmmo()
+  local Data = ns.ammo.Data
+  check("arrows lead with thorium", Data.arrows[1] == 18042 and Data.arrows[#Data.arrows] == 2512)
+  check("bullets lead with thorium", Data.bullets[1] == 15977 and Data.bullets[#Data.bullets] == 2516)
+  check(
+    "wanted maps every list entry",
+    Data.WANTED[18042] == "arrows" and Data.WANTED[2512] == "arrows" and Data.WANTED[15977] == "bullets"
+  )
+  check("ranged slot and gold floor are set", Data.RANGED_SLOT == 18 and Data.GOLD_FLOOR == 10000)
+  check(
+    "subtype maps split the families",
+    Data.ARROW_SUBTYPES.Bows == true
+      and Data.ARROW_SUBTYPES.Crossbows == true
+      and Data.BULLET_SUBTYPES.Guns == true
+      and Data.ARROW_SUBTYPES.Guns == nil
+  )
+  ns.db = nil
+end
+
+do -- weapon subtypes: bows take arrows, guns take bullets
+  local ns = loadAmmo()
+  check("bows take arrows", ns.ammo.Scan.familyForSubtype("Bows") == "arrows")
+  check("crossbows take arrows", ns.ammo.Scan.familyForSubtype("Crossbows") == "arrows")
+  check("guns take bullets", ns.ammo.Scan.familyForSubtype("Guns") == "bullets")
+  check(
+    "unknown subtypes decide nothing",
+    ns.ammo.Scan.familyForSubtype("Wands") == nil and ns.ammo.Scan.familyForSubtype(nil) == nil
+  )
+  ns.db = nil
+end
+
+do -- choice: weapon first, owned stock second, arrows by default
+  local ns = loadAmmo()
+  local stock = {
+    [18042] = { index = 2, price = 20000, stackCount = 200, numAvailable = -1 },
+    [3030] = { index = 1, price = 2000, stackCount = 200, numAvailable = -1 },
+    [15977] = { index = 3, price = 22000, stackCount = 200, numAvailable = -1 },
+  }
+  local bow = ns.ammo.Scan.choose(stock, 0, 0, "Bows")
+  check("a bow takes the best arrows", bow and bow.id == 18042 and bow.family == "arrows")
+  local gun = ns.ammo.Scan.choose(stock, 0, 0, "Guns")
+  check("a gun takes the best bullets", gun and gun.id == 15977 and gun.family == "bullets")
+  local owned = ns.ammo.Scan.choose(stock, 0, 640, nil)
+  check("owned bullets win without a weapon read", owned and owned.id == 15977)
+  local neither = ns.ammo.Scan.choose(stock, 0, 0, nil)
+  check("nothing owned falls back to arrows", neither and neither.id == 18042)
+  local gunOnly = ns.ammo.Scan.choose({ [15977] = stock[15977] }, 0, 0, "Bows")
+  check("a bow takes bullets when no arrows are stocked", gunOnly and gunOnly.id == 15977)
+  check("an empty vendor picks nothing", ns.ammo.Scan.choose({}, 0, 0, "Bows") == nil)
+  ns.db = nil
+end
+
+do -- quantity: fill free slots, bounded by purse and stock
+  local ns = loadAmmo()
+  local entry = { price = 20000, stackCount = 200, numAvailable = -1 }
+  check("free slots fill", ns.ammo.Scan.quantity(entry, 3, 100000) == 3)
+  local limited = { price = 20000, stackCount = 200, numAvailable = 2 }
+  check("limited stock caps the buy", ns.ammo.Scan.quantity(limited, 3, 100000) == 2)
+  check("a full pack buys nothing", ns.ammo.Scan.quantity(entry, 0, 100000) == 0)
+  check("a broke hunter buys nothing", ns.ammo.Scan.quantity(entry, 3, 5000) == 0)
+  check("the gold floor buys nothing", ns.ammo.Scan.quantity(entry, 3, 10000) == 0)
+  check("the purse caps the buy", ns.ammo.Scan.quantity(entry, 30, 10500) == 5)
+  ns.db = nil
+end
+
+do -- pouch slots: quivers count for arrows, pouches for bullets
+  local ns = loadAmmo()
+  _G.NUM_BAG_SLOTS = 3
+  _G.C_Container = {
+    ContainerIDToInventoryID = function(bag)
+      return 19 + bag
+    end,
+    GetContainerNumFreeSlots = function(bag)
+      return ({ [1] = 2, [2] = 5, [3] = 7 })[bag] or 0
+    end,
+  }
+  _G.GetInventoryItemID = function(unit, slot)
+    if unit == "player" then
+      return ({ [20] = 100, [21] = 200, [22] = 300 })[slot]
+    end
+  end
+  _G.C_Item = {
+    GetItemCount = function()
+      return 0
+    end,
+    GetItemInfo = function(id)
+      if id == 100 then
+        return "Quiver", "link", 1, 8, 1, "Container", "Quiver", 8, "INVTYPE_BAG", 1, 100, 11, 2
+      end
+      if id == 200 then
+        return "Pouch", "link", 1, 8, 1, "Container", "Ammo Pouch", 8, "INVTYPE_BAG", 1, 100, 11, 3
+      end
+      return "Bag", "link", 1, 8, 1, "Container", "Bag", 8, "INVTYPE_BAG", 1, 100, 1, 0
+    end,
+  }
+  check("quivers count for arrows", ns.ammo.Scan.pouchSlots("arrows") == 2)
+  check("pouches count for bullets", ns.ammo.Scan.pouchSlots("bullets") == 5)
+  check("an unknown family counts nothing", ns.ammo.Scan.pouchSlots("bolts") == 0)
+  _G.GetInventoryItemID = nil
+  check("an unreadable bag fails closed", ns.ammo.Scan.pouchSlots("arrows") == 0)
+  _G.C_Container = nil
+  check("a missing container API counts nothing", ns.ammo.Scan.pouchSlots("arrows") == 0)
+  _G.NUM_BAG_SLOTS, _G.GetInventoryItemID, _G.C_Item = nil, nil, nil
+  ns.db = nil
+end
+
+do -- weapon hint: the ranged slot names the subtype
+  local ns = loadAmmo()
+  _G.GetInventoryItemID = function(unit, slot)
+    if unit == "player" and slot == 18 then
+      return 1234
+    end
+  end
+  _G.C_Item = {
+    GetItemCount = function()
+      return 0
+    end,
+    GetItemInfo = function(id)
+      if id == 1234 then
+        return "Bow", "link", 2, 10, 1, "Weapon", "Bows", 1
+      end
+    end,
+  }
+  check("a bow reads Bows", ns.ammo.Scan.weaponSubtype() == "Bows")
+  _G.GetInventoryItemID = function()
+    return nil
+  end
+  check("an empty slot reads nothing", ns.ammo.Scan.weaponSubtype() == nil)
+  _G.GetInventoryItemID = nil
+  check("a missing API reads nothing", ns.ammo.Scan.weaponSubtype() == nil)
+  _G.C_Item = nil
+  ns.db = nil
+end
+
+do -- ownership: every tier of the family counts
+  local ns = loadAmmo()
+  _G.C_Item = {
+    GetItemCount = function(id)
+      if id == 2512 then
+        return 400
+      end
+      return 0
+    end,
+  }
+  check("lower tiers count as carrying arrows", ns.ammo.Scan.ownedFamily("arrows") == 400)
+  check("unowned bullets count nothing", ns.ammo.Scan.ownedFamily("bullets") == 0)
+  _G.C_Item = nil
+  check("a missing item API owns nothing", ns.ammo.Scan.ownedFamily("arrows") == 0)
+  ns.db = nil
+end
+
+do -- refresh: one visit, one purchase, one chat line
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.GetMerchantNumItems = function()
+    return 2
+  end
+  _G.GetMerchantItemID = function(index)
+    return ({ [1] = 3030, [2] = 18042 })[index]
+  end
+  _G.GetMerchantItemInfo = function(index)
+    if index == 1 then
+      return "Razor Arrow", 13243, 2000, 200, -1, true, true, false, nil
+    end
+    return "Thorium Headed Arrow", 13243, 20000, 200, -1, true, true, false, nil
+  end
+  _G.C_Item = {
+    GetItemCount = function()
+      return 0
+    end,
+    GetItemInfo = function(id)
+      if id == 1234 then
+        return "Bow", "link", 2, 10, 1, "Weapon", "Bows", 1, "INVTYPE_RANGED", 1, 100, 2, 2
+      end
+      return "Quiver", "link", 1, 8, 1, "Container", "Quiver", 8, "INVTYPE_BAG", 1, 100, 11, 2
+    end,
+  }
+  _G.GetInventoryItemID = function(unit, slot)
+    if unit == "player" and slot == 18 then
+      return 1234
+    end
+    return 5000
+  end
+  _G.NUM_BAG_SLOTS = 1
+  _G.C_Container = {
+    ContainerIDToInventoryID = function()
+      return 20
+    end,
+    GetContainerNumFreeSlots = function()
+      return 3
+    end,
+  }
+  _G.GetMoney = function()
+    return 100000
+  end
+  local bought = {}
+  _G.BuyMerchantItem = function(index, stacks)
+    bought[#bought + 1] = { index = index, stacks = stacks }
+  end
+  ns.ammo.init()
+  local said = capturePrint(function()
+    ns.ammo.Scan.frame.scripts.OnEvent(nil, "MERCHANT_SHOW")
+  end)
+  check("one purchase of the best arrows", #bought == 1 and bought[1].index == 2 and bought[1].stacks == 3)
+  check("the visit announces the total", said[1]:find("bought 600 arrows", 1, true) ~= nil)
+  local periods = false
+  for _, line in ipairs(said) do
+    if line:sub(-1) == "." then
+      periods = true
+    end
+  end
+  check("ammo chat lines never end in a period", not periods)
+  bought = {}
+  _G.GetMerchantItemID = function()
+    return 99999
+  end
+  local quiet = capturePrint(function()
+    ns.ammo.Scan.refresh(false)
+  end)
+  check("a vendor without projectiles stays quiet", #bought == 0 and #quiet == 0)
+  local manual = capturePrint(function()
+    ns.ammo.Scan.refresh(true)
+  end)
+  check("a manual fill names the miss", #manual == 1 and manual[1]:find("no arrows or bullets", 1, true) ~= nil)
+  _G.GetMerchantItemID = function(index)
+    return ({ [1] = 3030, [2] = 18042 })[index]
+  end
+  _G.C_Item.GetItemInfo = function(id)
+    if id == 1234 then
+      return "Bow", "link", 2, 10, 1, "Weapon", "Bows", 1, "INVTYPE_RANGED", 1, 100, 2, 2
+    end
+    return "Bag", "link", 1, 8, 1, "Container", "Bag", 8, "INVTYPE_BAG", 1, 100, 1, 0
+  end
+  bought = {}
+  local packed = capturePrint(function()
+    ns.ammo.Scan.refresh(false)
+  end)
+  check("general bags never fill", #bought == 0 and #packed == 0)
+  local packedManual = capturePrint(function()
+    ns.ammo.Scan.refresh(true)
+  end)
+  check(
+    "a manual fill names the missing pouch",
+    #packedManual == 1 and packedManual[1]:find("no quiver or ammo pouch space", 1, true) ~= nil
+  )
+  ns.db.modules.ammo.enabled = false
+  local off = capturePrint(function()
+    ns.ammo.Scan.refresh(false)
+  end)
+  check("the toggle stops buying", #bought == 0 and #off == 0)
+  _G.UnitClass, _G.InCombatLockdown = nil, nil
+  _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil, nil
+  _G.C_Item, _G.GetInventoryItemID = nil, nil
+  _G.NUM_BAG_SLOTS, _G.C_Container, _G.GetMoney = nil, nil, nil
+  _G.BuyMerchantItem = nil
+  ns.db = nil
+end
+
+do -- combat: buying waits out the fight
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.InCombatLockdown = function()
+    return true
+  end
+  local bought = false
+  _G.BuyMerchantItem = function()
+    bought = true
+  end
+  local quiet = capturePrint(function()
+    ns.ammo.Scan.refresh(false)
+  end)
+  check("combat buys nothing and says nothing", bought == false and #quiet == 0)
+  _G.UnitClass, _G.InCombatLockdown, _G.BuyMerchantItem = nil, nil, nil
+  ns.db = nil
+end
+
+do -- toggle: the merchant watch follows the switch
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  ns.ammo.init()
+  local frame = ns.ammo.Scan.frame
+  check("the watch starts enabled", frame.events["MERCHANT_SHOW"] == true)
+  ns.db.modules.ammo.enabled = false
+  ns.ammo.RowChanged("enabled")
+  check("the toggle drops the watch", frame.events["MERCHANT_SHOW"] == nil)
+  ns.db.modules.ammo.enabled = true
+  ns.ammo.RowChanged("enabled")
+  check("the toggle restores the watch", frame.events["MERCHANT_SHOW"] == true)
+  ns.db = nil
+end
+
+do -- slash: on, off, fill, and help that teaches
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  ns.ammo.init()
+  local off = capturePrint(function()
+    ns.ammo.Slash("off")
+  end)
+  check(
+    "slash off stops the module",
+    ns.db.modules.ammo.enabled == false and off[1]:find("ammo module off", 1, true) ~= nil
+  )
+  local on = capturePrint(function()
+    ns.ammo.Slash("ON")
+  end)
+  check(
+    "slash on is case-insensitive",
+    ns.db.modules.ammo.enabled == true and on[1]:find("ammo module on", 1, true) ~= nil
+  )
+  local help = capturePrint(function()
+    ns.ammo.Slash("bogus")
+  end)
+  check("a typo teaches the grammar", help[2]:find("/vui ammo fill", 1, true) ~= nil)
+  _G.UnitClass, _G.InCombatLockdown = nil, nil
+  ns.db = nil
+end
+
+do -- settings: the toggle gathers on a Gear page
+  local ns = loadAmmo()
+  ns.db = {}
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  local pages = {}
+  _G.Settings = {
+    RegisterVerticalLayoutCategory = function(name)
+      return {
+        name = name,
+        GetID = function()
+          return 7
+        end,
+      }
+    end,
+    RegisterAddOnCategory = function() end,
+    RegisterVerticalLayoutSubcategory = function(parent, name)
+      pages[#pages + 1] = name
+      return { name = name }
+    end,
+    RegisterAddOnSetting = function(page, tag, key, state, vartype, label, default)
+      return { tag = tag, key = key }
+    end,
+    CreateCheckbox = function()
+      return {}
+    end,
+    CreateSlider = function() end,
+    CreateSliderOptions = function() end,
+    CreateDropdown = function() end,
+    CreateControlTextContainer = function() end,
+    OpenToCategory = function() end,
+  }
+  _G.SettingsPanel = {
+    GetLayout = function()
+      return { AddInitializer = function() end }
+    end,
+  }
+  ns.ammo.init()
+  ns.settings.Init()
+  local geared = false
+  for _, name in ipairs(pages) do
+    if name == "Gear" then
+      geared = true
+    end
+  end
+  check("ammo gathers on a Gear page", geared)
+  _G.Settings, _G.SettingsPanel = nil, nil
+  _G.UnitClass = nil
+  ns.db = nil
+end
+
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail > 0 and 1 or 0)
