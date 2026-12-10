@@ -31,7 +31,16 @@ function ammo.isHunter()
     return false
   end
   local ok, _, classFile = pcall(UnitClass, "player")
-  return ok and classFile == "HUNTER"
+  if not ok then
+    return false
+  end
+  -- The class token can arrive secret, and a secret errors on
+  -- compare in addon code: canaccessvalue gates the read,
+  -- presence-gated like every other secret read in the family.
+  if canaccessvalue and not canaccessvalue(classFile) then
+    return false
+  end
+  return classFile == "HUNTER"
 end
 
 -- Hunters only: ammo is their mechanic. Every other class never
