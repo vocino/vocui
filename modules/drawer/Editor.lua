@@ -251,6 +251,10 @@ local function cursorAction()
     end
   elseif infoType == "mount" then
     if type(arg1) == "number" then
+      -- Heuristic, not a contract: journal cursor picks carry the
+      -- journal index, while the Random Favorite summon arrives with
+      -- an out-of-range arg, so anything above the journal range
+      -- reads as the random summon (mount:0).
       if arg1 > 9999 then
         return "Add [Random Favorite Mount]", "#/use mount:0", true
       end

@@ -65,7 +65,7 @@ help instead of changing anything.
 | `/vui xp help` | List every xp subcommand |
 
 Find each module's master toggle on its section page
-(Settings > AddOns > VocUI > Action Bars, > Leveling):
+(Settings > AddOns > VocUI > Action Bars, > Gear, > Leveling):
 
 | Toggle | Module | Default |
 |---|---|---|

@@ -52,6 +52,33 @@ local dirty = false
 local waitTime = 0
 local requestUpdate, hookTooltip
 
+-- Guarded registration: event names only register where the client
+-- knows them, so an unknown name never errors at boot. Same shape
+-- as consumables Scan: fail open where the validator is absent,
+-- respect it where present. Declared after `frame` so the helpers
+-- close over the module-local frame, not a global.
+local function validEvent(event)
+  if type(C_EventUtils) == "table" and type(C_EventUtils.IsEventValid) == "function" then
+    local ok, valid = pcall(C_EventUtils.IsEventValid, event)
+    if ok then
+      return valid == true
+    end
+  end
+  return true
+end
+
+local function reg(event)
+  if frame ~= nil and validEvent(event) then
+    frame:RegisterEvent(event)
+  end
+end
+
+local function unreg(event)
+  if frame ~= nil and validEvent(event) then
+    frame:UnregisterEvent(event)
+  end
+end
+
 function scan.find()
   local found = {}
   if type(GetMacroBody) ~= "function" then
@@ -302,7 +329,7 @@ function scan.setEnabled(on)
     frame:RegisterEvent("UPDATE_MACROS")
     frame:RegisterEvent("PLAYER_REGEN_ENABLED")
     for _, event in ipairs(scan.CONSTANT_EVENTS) do
-      frame:RegisterEvent(event)
+      reg(event)
     end
     scan.refresh()
   else
@@ -310,7 +337,7 @@ function scan.setEnabled(on)
     frame:UnregisterEvent("UPDATE_MACROS")
     frame:UnregisterEvent("PLAYER_REGEN_ENABLED")
     for _, event in ipairs(scan.CONSTANT_EVENTS) do
-      frame:UnregisterEvent(event)
+      unreg(event)
     end
     scan.deferred = nil
     drawer.Flyout.release()
