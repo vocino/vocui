@@ -2768,6 +2768,7 @@ end
 -- Ammo module: hunter-only projectile refill
 local AMMO = {
   "modules/ammo/Ammo.lua",
+  "modules/ammo/Button.lua",
   "modules/ammo/Data.lua",
   "modules/ammo/Scan.lua",
 }
@@ -2819,10 +2820,16 @@ do -- data: priority lists strongest first, one gold stays home
   local ns = loadAmmo()
   local Data = ns.ammo.Data
   check("arrows lead with thorium", Data.arrows[1] == 18042 and Data.arrows[#Data.arrows] == 2512)
-  check("bullets lead with thorium", Data.bullets[1] == 15977 and Data.bullets[#Data.bullets] == 2516)
+  check("jagged arrows rank under thorium", Data.arrows[2] == 11285)
+  check("bullets lead with thorium", Data.bullets[1] == 15997 and Data.bullets[#Data.bullets] == 2516)
+  check("accurate slugs rank under thorium", Data.bullets[2] == 11284)
   check(
     "wanted maps every list entry",
-    Data.WANTED[18042] == "arrows" and Data.WANTED[2512] == "arrows" and Data.WANTED[15977] == "bullets"
+    Data.WANTED[18042] == "arrows"
+      and Data.WANTED[11285] == "arrows"
+      and Data.WANTED[2512] == "arrows"
+      and Data.WANTED[15997] == "bullets"
+      and Data.WANTED[11284] == "bullets"
   )
   check("ranged slot and gold floor are set", Data.RANGED_SLOT == 18 and Data.GOLD_FLOOR == 10000)
   check(
@@ -2852,49 +2859,82 @@ do -- choice: weapon first, owned stock second, arrows by default
   local stock = {
     [18042] = { index = 2, price = 20000, stackCount = 200, numAvailable = -1 },
     [3030] = { index = 1, price = 2000, stackCount = 200, numAvailable = -1 },
-    [15977] = { index = 3, price = 22000, stackCount = 200, numAvailable = -1 },
+    [15997] = { index = 3, price = 22000, stackCount = 200, numAvailable = -1 },
   }
   local bow = ns.ammo.Scan.choose(stock, 0, 0, "Bows")
   check("a bow takes the best arrows", bow and bow.id == 18042 and bow.family == "arrows")
+  local jaggedStock = {
+    [11285] = { index = 1, price = 100000, stackCount = 200, numAvailable = -1 },
+    [3030] = { index = 2, price = 30000, stackCount = 200, numAvailable = -1 },
+  }
+  local jagged = ns.ammo.Scan.choose(jaggedStock, 0, 0, "Bows")
+  check("a bow takes jagged over razor", jagged and jagged.id == 11285 and jagged.family == "arrows")
   local gun = ns.ammo.Scan.choose(stock, 0, 0, "Guns")
-  check("a gun takes the best bullets", gun and gun.id == 15977 and gun.family == "bullets")
+  check("a gun takes the best bullets", gun and gun.id == 15997 and gun.family == "bullets")
+  local slugs = ns.ammo.Scan.choose({
+    [11284] = { index = 1, price = 100000, stackCount = 200, numAvailable = -1 },
+    [3033] = { index = 2, price = 30000, stackCount = 200, numAvailable = -1 },
+  }, 0, 0, "Guns")
+  check("a gun takes accurate over solid", slugs and slugs.id == 11284 and slugs.family == "bullets")
   local owned = ns.ammo.Scan.choose(stock, 0, 640, nil)
-  check("owned bullets win without a weapon read", owned and owned.id == 15977)
+  check("owned bullets win without a weapon read", owned and owned.id == 15997)
   local neither = ns.ammo.Scan.choose(stock, 0, 0, nil)
   check("nothing owned falls back to arrows", neither and neither.id == 18042)
-  local gunOnly = ns.ammo.Scan.choose({ [15977] = stock[15977] }, 0, 0, "Bows")
-  check("a bow takes bullets when no arrows are stocked", gunOnly and gunOnly.id == 15977)
+  local gunOnly = ns.ammo.Scan.choose({ [15997] = stock[15997] }, 0, 0, "Bows")
+  check("a bow takes bullets when no arrows are stocked", gunOnly and gunOnly.id == 15997)
   check("an empty vendor picks nothing", ns.ammo.Scan.choose({}, 0, 0, "Bows") == nil)
   ns.db = nil
 end
 
-do -- quantity: fill free slots, bounded by purse and stock
+do -- quantity: fill free capacity in units, bounded by purse and stock
   local ns = loadAmmo()
   local entry = { price = 20000, stackCount = 200, numAvailable = -1 }
-  check("free slots fill", ns.ammo.Scan.quantity(entry, 3, 100000) == 3)
+  check("free capacity fills", ns.ammo.Scan.quantity(entry, 600, 100000) == 600)
+  check("a partial remainder stays exact", ns.ammo.Scan.quantity(entry, 883, 1000000) == 883)
   local limited = { price = 20000, stackCount = 200, numAvailable = 2 }
-  check("limited stock caps the buy", ns.ammo.Scan.quantity(limited, 3, 100000) == 2)
+  check("the shelf counts stacks", ns.ammo.Scan.quantity(limited, 600, 100000) == 400)
   check("a full pack buys nothing", ns.ammo.Scan.quantity(entry, 0, 100000) == 0)
-  check("a broke hunter buys nothing", ns.ammo.Scan.quantity(entry, 3, 5000) == 0)
-  check("the gold floor buys nothing", ns.ammo.Scan.quantity(entry, 3, 10000) == 0)
-  check("the purse caps the buy", ns.ammo.Scan.quantity(entry, 30, 10500) == 5)
+  check("a broke hunter buys nothing", ns.ammo.Scan.quantity(entry, 600, 5000) == 0)
+  check("the gold floor buys nothing", ns.ammo.Scan.quantity(entry, 600, 10000) == 0)
+  check("the purse caps the buy", ns.ammo.Scan.quantity(entry, 6000, 10500) == 5)
   ns.db = nil
 end
 
-do -- pouch slots: quivers count for arrows, pouches for bullets
+do -- room: empties take full stacks, partials of the id top up
   local ns = loadAmmo()
-  _G.NUM_BAG_SLOTS = 3
+  _G.NUM_BAG_SLOTS = 2
   _G.C_Container = {
     ContainerIDToInventoryID = function(bag)
       return 19 + bag
     end,
-    GetContainerNumFreeSlots = function(bag)
-      return ({ [1] = 2, [2] = 5, [3] = 7 })[bag] or 0
+    GetContainerNumSlots = function(bag)
+      return ({ [1] = 4, [2] = 2 })[bag] or 0
+    end,
+    GetContainerItemInfo = function(bag, slot)
+      local key = bag * 10 + slot
+      if key == 11 then
+        return { hyperlink = "item:11285::::::::", stackCount = 200 }
+      end
+      if key == 12 then
+        return { hyperlink = "item:11285::::::::", stackCount = 117 }
+      end
+      if key == 13 then
+        return { hyperlink = "item:3030::::::::", stackCount = 200 }
+      end
+      if key == 14 then
+        return nil
+      end
+      if key == 21 then
+        return nil
+      end
+      if key == 22 then
+        return { hyperlink = "item:15997::::::::", stackCount = 200 }
+      end
     end,
   }
   _G.GetInventoryItemID = function(unit, slot)
     if unit == "player" then
-      return ({ [20] = 100, [21] = 200, [22] = 300 })[slot]
+      return ({ [20] = 100, [21] = 200 })[slot]
     end
   end
   _G.C_Item = {
@@ -2911,13 +2951,29 @@ do -- pouch slots: quivers count for arrows, pouches for bullets
       return "Bag", "link", 1, 8, 1, "Container", "Bag", 8, "INVTYPE_BAG", 1, 100, 1, 0
     end,
   }
-  check("quivers count for arrows", ns.ammo.Scan.pouchSlots("arrows") == 2)
-  check("pouches count for bullets", ns.ammo.Scan.pouchSlots("bullets") == 5)
-  check("an unknown family counts nothing", ns.ammo.Scan.pouchSlots("bolts") == 0)
+  check("partials and empties add up", ns.ammo.Scan.roomFor(11285, "arrows", 200) == 283)
+  check("the other family reads its own bags", ns.ammo.Scan.roomFor(15997, "bullets", 200) == 200)
+  check("only empties count for another id", ns.ammo.Scan.roomFor(3030, "arrows", 200) == 200)
+  check("an unknown family counts nothing", ns.ammo.Scan.roomFor(11285, "bolts", 200) == 0)
+  check("a bad stack size counts nothing", ns.ammo.Scan.roomFor(11285, "arrows", 0) == 0)
   _G.GetInventoryItemID = nil
-  check("an unreadable bag fails closed", ns.ammo.Scan.pouchSlots("arrows") == 0)
+  check("an unreadable bag fails closed", ns.ammo.Scan.roomFor(11285, "arrows", 200) == 0)
+  _G.C_Container = {
+    ContainerIDToInventoryID = function(bag)
+      return 19 + bag
+    end,
+    GetContainerNumFreeSlots = function()
+      return 2
+    end,
+  }
+  _G.GetInventoryItemID = function(unit, slot)
+    if unit == "player" then
+      return ({ [20] = 100, [21] = 200 })[slot]
+    end
+  end
+  check("missing slot reads fall back to free slots", ns.ammo.Scan.roomFor(11285, "arrows", 200) == 400)
   _G.C_Container = nil
-  check("a missing container API counts nothing", ns.ammo.Scan.pouchSlots("arrows") == 0)
+  check("a missing container API counts nothing", ns.ammo.Scan.roomFor(11285, "arrows", 200) == 0)
   _G.NUM_BAG_SLOTS, _G.GetInventoryItemID, _G.C_Item = nil, nil, nil
   ns.db = nil
 end
@@ -3025,7 +3081,10 @@ do -- refresh: one visit, one purchase, one chat line
   local said = capturePrint(function()
     ns.ammo.Scan.frame.scripts.OnEvent(nil, "MERCHANT_SHOW")
   end)
-  check("one purchase of the best arrows", #bought == 1 and bought[1].index == 2 and bought[1].stacks == 3)
+  check(
+    "one order of the best arrows",
+    #bought == 3 and bought[1].index == 2 and bought[1].stacks == nil and bought[3].stacks == nil
+  )
   check("the visit announces the total", said[1]:find("bought 600 arrows", 1, true) ~= nil)
   local periods = false
   for _, line in ipairs(said) do
@@ -3098,6 +3157,627 @@ do -- combat: buying waits out the fight
   end)
   check("combat buys nothing and says nothing", bought == false and #quiet == 0)
   _G.UnitClass, _G.InCombatLockdown, _G.BuyMerchantItem = nil, nil, nil
+  ns.db = nil
+end
+
+do -- regression: a vendor selling only jagged arrows fills a half-empty quiver
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.GetMerchantNumItems = function()
+    return 1
+  end
+  _G.GetMerchantItemID = function()
+    return 11285
+  end
+  _G.GetMerchantItemInfo = function()
+    return "Jagged Arrow", 135661, 100000, 200, -1, true, true, false, nil
+  end
+  _G.C_Item = {
+    GetItemCount = function()
+      return 0
+    end,
+    GetItemInfo = function(id)
+      if id == 1234 then
+        return "Bow", "link", 2, 10, 1, "Weapon", "Bows", 1
+      end
+      return "Matriarch Quiver", "link", 1, 12, 1, "Container", "Quiver", 8, "INVTYPE_BAG", 1, 100, 11, 2
+    end,
+  }
+  _G.GetInventoryItemID = function(unit, slot)
+    if unit == "player" and slot == 18 then
+      return 1234
+    end
+    return 5000
+  end
+  _G.NUM_BAG_SLOTS = 1
+  _G.C_Container = {
+    ContainerIDToInventoryID = function()
+      return 20
+    end,
+    GetContainerNumFreeSlots = function()
+      return 6
+    end,
+  }
+  _G.GetMoney = function()
+    return 1000000
+  end
+  local bought = {}
+  _G.BuyMerchantItem = function(index, stacks)
+    bought[#bought + 1] = { index = index, stacks = stacks }
+  end
+  local said = capturePrint(function()
+    ns.ammo.Scan.refresh(false)
+  end)
+  check(
+    "a jagged-only vendor fills six slots",
+    #bought == 6 and bought[1].index == 1 and bought[1].stacks == nil and bought[6].stacks == nil
+  )
+  check("the visit announces six stacks of 200", said[1]:find("bought 1200 arrows", 1, true) ~= nil)
+  _G.UnitClass, _G.InCombatLockdown = nil, nil
+  _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil, nil
+  _G.C_Item, _G.GetInventoryItemID = nil, nil
+  _G.NUM_BAG_SLOTS, _G.C_Container, _G.GetMoney = nil, nil, nil
+  _G.BuyMerchantItem = nil
+  ns.db = nil
+end
+
+do -- top-up: a partial stack orders whole stacks plus the remainder
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.GetMerchantNumItems = function()
+    return 1
+  end
+  _G.GetMerchantItemID = function()
+    return 11285
+  end
+  _G.GetMerchantItemInfo = function()
+    return "Jagged Arrow", 135661, 100000, 200, -1, true, true, false, nil
+  end
+  _G.C_Item = {
+    GetItemCount = function()
+      return 0
+    end,
+    GetItemInfo = function(id)
+      if id == 1234 then
+        return "Bow", "link", 2, 10, 1, "Weapon", "Bows", 1
+      end
+      return "Quiver", "link", 1, 8, 1, "Container", "Quiver", 8, "INVTYPE_BAG", 1, 100, 11, 2
+    end,
+  }
+  _G.GetInventoryItemID = function(unit, slot)
+    if unit == "player" and slot == 18 then
+      return 1234
+    end
+    return 5000
+  end
+  _G.NUM_BAG_SLOTS = 1
+  _G.C_Container = {
+    ContainerIDToInventoryID = function()
+      return 20
+    end,
+    GetContainerNumSlots = function()
+      return 3
+    end,
+    GetContainerItemInfo = function(bag, slot)
+      if bag == 1 and slot == 1 then
+        return { hyperlink = "item:11285::::::::", stackCount = 200 }
+      end
+      if bag == 1 and slot == 2 then
+        return { hyperlink = "item:11285::::::::", stackCount = 117 }
+      end
+      return nil
+    end,
+  }
+  _G.GetMoney = function()
+    return 1000000
+  end
+  local bought = {}
+  _G.BuyMerchantItem = function(index, qty)
+    bought[#bought + 1] = { index = index, qty = qty }
+  end
+  ns.ammo.init()
+  local said = capturePrint(function()
+    ns.ammo.Scan.refresh(true)
+  end)
+  check("a partial stack splits the order", #bought == 2 and bought[2].qty == 83)
+  check("the visit announces the exact units", said[1]:find("bought 283 arrows", 1, true) ~= nil)
+  _G.UnitClass, _G.InCombatLockdown = nil, nil
+  _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil, nil
+  _G.C_Item, _G.GetInventoryItemID = nil, nil
+  _G.NUM_BAG_SLOTS, _G.C_Container, _G.GetMoney = nil, nil, nil
+  _G.BuyMerchantItem = nil
+  ns.db = nil
+end
+
+do -- refused purchase: a failed buy says so instead of lying
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.GetMerchantNumItems = function()
+    return 1
+  end
+  _G.GetMerchantItemID = function()
+    return 11285
+  end
+  _G.GetMerchantItemInfo = function()
+    return "Jagged Arrow", 135661, 100000, 200, -1, true, true, false, nil
+  end
+  _G.C_Item = {
+    GetItemCount = function()
+      return 0
+    end,
+    GetItemInfo = function(id)
+      if id == 1234 then
+        return "Bow", "link", 2, 10, 1, "Weapon", "Bows", 1
+      end
+      return "Quiver", "link", 1, 8, 1, "Container", "Quiver", 8, "INVTYPE_BAG", 1, 100, 11, 2
+    end,
+  }
+  _G.GetInventoryItemID = function(unit, slot)
+    if unit == "player" and slot == 18 then
+      return 1234
+    end
+    return 5000
+  end
+  _G.NUM_BAG_SLOTS = 1
+  _G.C_Container = {
+    ContainerIDToInventoryID = function()
+      return 20
+    end,
+    GetContainerNumFreeSlots = function()
+      return 1
+    end,
+  }
+  _G.GetMoney = function()
+    return 1000000
+  end
+  _G.BuyMerchantItem = function()
+    error("refused")
+  end
+  local result
+  local said = capturePrint(function()
+    result = ns.ammo.Scan.refresh(true)
+  end)
+  local refused = said[1]:find("could not buy arrows", 1, true) ~= nil
+  check("a refused buy names itself", refused and result == false)
+  _G.UnitClass, _G.InCombatLockdown = nil, nil
+  _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil, nil
+  _G.C_Item, _G.GetInventoryItemID = nil, nil
+  _G.NUM_BAG_SLOTS, _G.C_Container, _G.GetMoney = nil, nil, nil
+  _G.BuyMerchantItem = nil
+  ns.db = nil
+end
+
+do -- survey: one line per merchant index, naming the failing gate
+  local ns = loadAmmo()
+  _G.GetMerchantNumItems = function()
+    return 3
+  end
+  _G.GetMerchantItemID = function(index)
+    return ({ [1] = 11285, [2] = 99999 })[index]
+  end
+  _G.GetMerchantItemInfo = function()
+    return "Jagged Arrow", 135661, 100000, 200, -1, true, true, false, nil
+  end
+  local lines = ns.ammo.Scan.survey()
+  check("the survey names a wanted id", lines[1]:find("id 11285 arrows", 1, true) ~= nil)
+  check(
+    "the survey shows the usability fields",
+    lines[1]:find("price 100000", 1, true) ~= nil and lines[1]:find("buyable true", 1, true) ~= nil
+  )
+  check("the survey flags an unlisted id", lines[2] == "2: id 99999 unlisted")
+  check("the survey flags an unreadable id", lines[3] == "3: unreadable id")
+  _G.GetMerchantItemInfo = function()
+    error("closed")
+  end
+  local unreadable = ns.ammo.Scan.survey()
+  check("the survey flags unreadable info", unreadable[1] == "1: id 11285 arrows unreadable info")
+  _G.GetMerchantNumItems = function()
+    return 0
+  end
+  check("an empty vendor surveys nothing", #ns.ammo.Scan.survey() == 0)
+  _G.GetMerchantNumItems = nil
+  check("a missing merchant API surveys nothing", #ns.ammo.Scan.survey() == 0)
+  _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil
+  ns.db = nil
+end
+
+do -- slash survey reports the vendor, or the missing window
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  _G.GetMerchantNumItems = function()
+    return 1
+  end
+  _G.GetMerchantItemID = function()
+    return 11285
+  end
+  _G.GetMerchantItemInfo = function()
+    return "Jagged Arrow", 135661, 100000, 200, -1, true, true, false, nil
+  end
+  local said = capturePrint(function()
+    ns.ammo.Slash("survey")
+  end)
+  check(
+    "survey lists the vendor",
+    said[1]:find("ammo at this vendor", 1, true) ~= nil and said[2]:find("id 11285 arrows", 1, true) ~= nil
+  )
+  _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil, nil
+  local noAPI = capturePrint(function()
+    ns.ammo.Slash("survey")
+  end)
+  local allMissing = "missing merchant API: GetMerchantNumItems, GetMerchantItemID, GetMerchantItemInfo"
+  check("survey names every missing merchant API", noAPI[1]:find(allMissing, 1, true) ~= nil)
+  _G.GetMerchantNumItems = function()
+    return 0
+  end
+  _G.GetMerchantItemInfo = function()
+    return nil
+  end
+  local oneMissing = capturePrint(function()
+    ns.ammo.Slash("survey")
+  end)
+  check(
+    "survey names one missing merchant API",
+    oneMissing[1]:find("missing merchant API: GetMerchantItemID", 1, true) ~= nil
+  )
+  _G.GetMerchantNumItems = function()
+    return 0
+  end
+  _G.GetMerchantItemID = function()
+    return nil
+  end
+  _G.GetMerchantItemInfo = function()
+    return nil
+  end
+  local closed = capturePrint(function()
+    ns.ammo.Slash("survey")
+  end)
+  check("survey names a closed vendor", closed[1]:find("no merchant data", 1, true) ~= nil)
+  _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil, nil
+  ns.db = nil
+end
+
+do -- degraded client: the scan degrades and every miss names its gate
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  local bare = ns.ammo.Scan.missingMerchantAPI()
+  check(
+    "a bare client misses all three",
+    #bare == 3 and bare[1] == "GetMerchantNumItems" and bare[3] == "GetMerchantItemInfo"
+  )
+  _G.GetMerchantNumItems = function()
+    return 1
+  end
+  _G.GetMerchantItemID = function()
+    return 11285
+  end
+  local partial = ns.ammo.Scan.missingMerchantAPI()
+  check("one gap names one global", #partial == 1 and partial[1] == "GetMerchantItemInfo")
+  local lines = ns.ammo.Scan.survey()
+  check("ids list without their info", lines[1] == "1: id 11285 arrows unreadable info")
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  local bought = false
+  _G.BuyMerchantItem = function()
+    bought = true
+  end
+  local said = capturePrint(function()
+    ns.ammo.Scan.refresh(true)
+  end)
+  check("a blind client buys nothing", bought == false)
+  local gap = "missing merchant API: GetMerchantItemInfo"
+  check("a blind miss names the gap", said[1]:find(gap, 1, true) ~= nil)
+  local survey = capturePrint(function()
+    ns.ammo.Slash("survey")
+  end)
+  check("survey leads with the gap", survey[1]:find(gap, 1, true) ~= nil)
+  local stocked = survey[2]:find("ammo at this vendor", 1, true) ~= nil
+  check("survey still lists the stock", stocked and survey[3]:find("id 11285 arrows", 1, true) ~= nil)
+  _G.GetMerchantNumItems, _G.GetMerchantItemID = nil, nil
+  _G.UnitClass, _G.InCombatLockdown, _G.BuyMerchantItem = nil, nil, nil
+  ns.db = nil
+end
+
+do -- namespaced merchant info: the Forever table form buys
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.GetMerchantNumItems = function()
+    return 1
+  end
+  _G.GetMerchantItemID = function()
+    return 11285
+  end
+  _G.C_MerchantFrame = {
+    GetItemInfo = function(index)
+      if index == 1 then
+        return {
+          name = "Jagged Arrow",
+          price = 100000,
+          stackCount = 200,
+          numAvailable = -1,
+          isPurchasable = true,
+          isUsable = true,
+          hasExtendedCost = false,
+          currencyID = nil,
+        }
+      end
+    end,
+  }
+  check("the namespace alone suffices", #ns.ammo.Scan.missingMerchantAPI() == 0)
+  local lines = ns.ammo.Scan.survey()
+  check(
+    "table info surveys by field",
+    lines[1]:find("id 11285 arrows", 1, true) ~= nil and lines[1]:find("price 100000", 1, true) ~= nil
+  )
+  _G.C_Item = {
+    GetItemCount = function()
+      return 0
+    end,
+    GetItemInfo = function(id)
+      if id == 1234 then
+        return "Bow", "link", 2, 10, 1, "Weapon", "Bows", 1
+      end
+      return "Quiver", "link", 1, 8, 1, "Container", "Quiver", 8, "INVTYPE_BAG", 1, 100, 11, 2
+    end,
+  }
+  _G.GetInventoryItemID = function(unit, slot)
+    if unit == "player" and slot == 18 then
+      return 1234
+    end
+    return 5000
+  end
+  _G.NUM_BAG_SLOTS = 1
+  _G.C_Container = {
+    ContainerIDToInventoryID = function()
+      return 20
+    end,
+    GetContainerNumFreeSlots = function()
+      return 6
+    end,
+  }
+  _G.GetMoney = function()
+    return 1000000
+  end
+  local bought = {}
+  _G.BuyMerchantItem = function(index, stacks)
+    bought[#bought + 1] = { index = index, stacks = stacks }
+  end
+  ns.ammo.init()
+  local said = capturePrint(function()
+    ns.ammo.Scan.refresh(false)
+  end)
+  check(
+    "table info buys six stacks",
+    #bought == 6 and bought[1].index == 1 and bought[1].stacks == nil and bought[6].stacks == nil
+  )
+  check("table info announces the total", said[1]:find("bought 1200 arrows", 1, true) ~= nil)
+  _G.UnitClass, _G.InCombatLockdown = nil, nil
+  _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.C_MerchantFrame = nil, nil, nil
+  _G.C_Item, _G.GetInventoryItemID = nil, nil
+  _G.NUM_BAG_SLOTS, _G.C_Container, _G.GetMoney = nil, nil, nil
+  _G.BuyMerchantItem = nil
+  ns.db = nil
+end
+
+do -- info cascade: a failing namespace falls back to bare
+  local ns = loadAmmo()
+  _G.GetMerchantNumItems = function()
+    return 1
+  end
+  _G.GetMerchantItemID = function()
+    return 3030
+  end
+  _G.C_MerchantFrame = {
+    GetItemInfo = function()
+      error("closed")
+    end,
+  }
+  _G.GetMerchantItemInfo = function()
+    return "Razor Arrow", 132382, 30000, 200, -1, true, true, false, nil
+  end
+  local lines = ns.ammo.Scan.survey()
+  check(
+    "a failing namespace falls back to bare",
+    lines[1]:find("id 3030 arrows", 1, true) ~= nil and lines[1]:find("price 30000", 1, true) ~= nil
+  )
+  _G.GetMerchantNumItems, _G.GetMerchantItemID = nil, nil
+  _G.C_MerchantFrame, _G.GetMerchantItemInfo = nil, nil
+  ns.db = nil
+end
+
+do -- button: a native Fill Ammo button on the vendor window
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.MerchantFrame = {}
+  ns.ammo.init()
+  local button = ns.ammo.Button.button
+  check("the button builds for a hunter", button ~= nil)
+  check("the button is named for the package", ns.ammo.Button.NAME == "VocUIFillAmmo")
+  check("the button reads Fill Ammo", button.text == "Fill Ammo")
+  check("the button is vendor sized", button.width == 96 and button.height == 22)
+  check(
+    "the button sits top-right",
+    button.points[1] == "TOPRIGHT" and button.points[4] == -10 and button.points[5] == -40
+  )
+  check("the button starts with the toggle", button.shown == true)
+  ns.db.modules.ammo.enabled = false
+  ns.ammo.RowChanged("enabled")
+  check("the toggle hides the button", button.shown == false)
+  ns.db.modules.ammo.enabled = true
+  ns.ammo.RowChanged("enabled")
+  check("the toggle restores the button", button.shown == true)
+  ns.ammo.init()
+  check("a second init keeps one button", ns.ammo.Button.button == button)
+  local tip = {}
+  _G.GameTooltip = {
+    SetOwner = function()
+      tip.owner = true
+    end,
+    SetText = function(_, text)
+      tip.title = text
+    end,
+    AddLine = function(_, line)
+      tip.line = line
+    end,
+    Show = function()
+      tip.shown = true
+    end,
+    Hide = function()
+      tip.shown = false
+    end,
+  }
+  button.scripts.OnEnter(button)
+  check("hover names the job", tip.title == "Fill Ammo" and tip.shown == true)
+  check("hover says what it buys", tip.line:find("quiver", 1, true) ~= nil)
+  button.scripts.OnLeave()
+  check("leaving hides the tooltip", tip.shown == false)
+  tip = {}
+  _G.IsMouseButtonDown = function()
+    return true
+  end
+  button.scripts.OnEnter(button)
+  check("hover stays quiet mid-drag", tip.shown == nil)
+  _G.IsMouseButtonDown = nil
+  _G.GameTooltip = nil
+  _G.UnitClass, _G.MerchantFrame = nil, nil
+  ns.db = nil
+end
+
+do -- button: the click runs the manual refill
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.MerchantFrame = {}
+  _G.GetMerchantNumItems = function()
+    return 1
+  end
+  _G.GetMerchantItemID = function()
+    return 11285
+  end
+  _G.GetMerchantItemInfo = function()
+    return "Jagged Arrow", 135661, 100000, 200, -1, true, true, false, nil
+  end
+  _G.C_Item = {
+    GetItemCount = function()
+      return 0
+    end,
+    GetItemInfo = function(id)
+      if id == 1234 then
+        return "Bow", "link", 2, 10, 1, "Weapon", "Bows", 1
+      end
+      return "Quiver", "link", 1, 8, 1, "Container", "Quiver", 8, "INVTYPE_BAG", 1, 100, 11, 2
+    end,
+  }
+  _G.GetInventoryItemID = function(unit, slot)
+    if unit == "player" and slot == 18 then
+      return 1234
+    end
+    return 5000
+  end
+  _G.NUM_BAG_SLOTS = 1
+  _G.C_Container = {
+    ContainerIDToInventoryID = function()
+      return 20
+    end,
+    GetContainerNumFreeSlots = function()
+      return 6
+    end,
+  }
+  _G.GetMoney = function()
+    return 1000000
+  end
+  local bought = {}
+  _G.BuyMerchantItem = function(index, stacks)
+    bought[#bought + 1] = { index = index, stacks = stacks }
+  end
+  ns.ammo.init()
+  local button = ns.ammo.Button.button
+  local said = capturePrint(function()
+    button.scripts.OnClick()
+  end)
+  check(
+    "the click buys six stacks",
+    #bought == 6 and bought[1].index == 1 and bought[1].stacks == nil and bought[6].stacks == nil
+  )
+  check("the click answers in chat", said[1]:find("bought 1200 arrows", 1, true) ~= nil)
+  _G.UnitClass, _G.InCombatLockdown, _G.MerchantFrame = nil, nil, nil
+  _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil, nil
+  _G.C_Item, _G.GetInventoryItemID = nil, nil
+  _G.NUM_BAG_SLOTS, _G.C_Container, _G.GetMoney = nil, nil, nil
+  _G.BuyMerchantItem = nil
+  ns.db = nil
+end
+
+do -- button: hidden without a hunter, quiet without the vendor window
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  _G.UnitClass = function()
+    return "Warlock", "WARLOCK"
+  end
+  _G.MerchantFrame = {}
+  ns.ammo.init()
+  check("a warlock gets no button", ns.ammo.Button.button == nil)
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.MerchantFrame = nil
+  ns.ammo.init()
+  check("no vendor window means no button and no error", ns.ammo.Button.button == nil)
+  _G.MerchantFrame = {}
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.GetMerchantNumItems = function()
+    return 0
+  end
+  _G.GetMerchantItemID = function()
+    return nil
+  end
+  _G.GetMerchantItemInfo = function()
+    return nil
+  end
+  local quiet = capturePrint(function()
+    ns.ammo.Scan.frame.scripts.OnEvent(nil, "MERCHANT_SHOW")
+  end)
+  check("the merchant event builds the late button", ns.ammo.Button.button ~= nil)
+  check("an empty vendor stays quiet", #quiet == 0)
+  _G.UnitClass, _G.InCombatLockdown, _G.MerchantFrame = nil, nil, nil
+  _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil, nil
   ns.db = nil
 end
 

@@ -5,8 +5,9 @@ ns.ammo = ammo
 -- Ammo: the hunter's quiver stays full without a thought. When a
 -- vendor window opens, the module buys the highest-priority
 -- projectile that vendor sells for gold -- arrows for bows and
--- crossbows, bullets for guns -- up to the free quiver or ammo
--- pouch slots, keeping the last gold untouched. General bags never
+-- crossbows, bullets for guns -- filling the free quiver or ammo
+-- pouch capacity (empty slots take full stacks, partial stacks top
+-- up), keeping the last gold untouched. General bags never
 -- count, so they never fill with ammo. The master toggle lives on the Gear
 -- section page; everything else is baked in: weapon match first,
 -- owned stock second, one chat line per visit.
@@ -41,6 +42,7 @@ end
 
 function ammo.init()
   ammo.Scan.init()
+  ammo.Button.init()
 end
 
 -- The toggle starts or stops the merchant watch; nothing else
@@ -83,6 +85,22 @@ function ammo.Slash(rest)
     ammo.setEnabled(false)
   elseif msg == "fill" then
     ammo.Scan.refresh(true)
+  elseif msg == "survey" then
+    local missing = ammo.Scan.missingMerchantAPI()
+    if #missing > 0 then
+      ns.say("missing merchant API: " .. table.concat(missing, ", "))
+    end
+    local lines = ammo.Scan.survey()
+    if #lines == 0 then
+      if #missing == 0 then
+        ns.say("no merchant data")
+      end
+    else
+      ns.say("ammo at this vendor")
+      for _, line in ipairs(lines) do
+        print("  " .. line)
+      end
+    end
   elseif msg == "config" then
     ns.play("open")
     ns.settings.Open()
@@ -93,6 +111,7 @@ end
 
 ammo.HELP = {
   "/vui ammo fill    buy the best projectiles for quiver or pouch slots",
+  "/vui ammo survey  list what the open vendor sells for the scan",
   "/vui ammo on|off  turn the module on or off",
   "/vui ammo config  open Settings > AddOns > VocUI",
   "/vui ammo help    this list (/vocui works too)",

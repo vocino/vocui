@@ -11,17 +11,21 @@ ammo.Data = Data
 -- additions land here with their dump note.
 
 -- Thorium heads lead; rough arrows anchor the starting zones.
+-- Jagged arrows (11285, not the deprecated 2517) sit under thorium.
 Data.arrows = {
   18042, -- thoriumHeadedArrow
+  11285, -- jaggedArrow
   3030, -- razorArrow
   2515, -- sharpArrow
   2512, -- roughArrow
 }
 
 -- Thorium shells lead; light shot anchors the starting zones.
+-- Accurate slugs are 11284 and thorium shells 15997 on Forever
+-- (3034 and 15977 are their deprecated twins, never vendor-stocked).
 Data.bullets = {
-  15977, -- thoriumShells
-  3034, -- accurateSlugs
+  15997, -- thoriumShells
+  11284, -- accurateSlugs
   3033, -- solidShot
   2519, -- heavyShot
   2516, -- lightShot

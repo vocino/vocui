@@ -56,6 +56,7 @@ help instead of changing anything.
 | `/vui drawer refresh` | Rebuild every drawer now |
 | `/vui drawer survey` | List drawer macros and their buttons |
 | `/vui ammo fill` | Buy the best projectiles for quiver or pouch slots |
+| `/vui ammo survey` | List what the open vendor sells for the scan |
 | `/vui xp` | Show or hide the XP bar |
 | `/vui xp lock` | Lock or unlock the bar position |
 | `/vui xp pause` | Pause or resume tracking |
@@ -78,7 +79,7 @@ Find each module's master toggle on its section page
 | Module | What you get |
 |---|---|
 | Drawer (`modules/drawer/`) | A macro carrying `#vui:drawer` (legacy `#plumber:drawer` still works) pops a secure flyout, one button per `#/command` line: spells, items, mounts, pets, profession spells, plain macros. |
-| Ammo (`modules/ammo/`) | Buys the best arrows or bullets at each vendor for quiver or pouch slots, Hunter only |
+| Ammo (`modules/ammo/`) | Buys the best arrows or bullets at each vendor for quiver or pouch slots, Hunter only; a Fill Ammo button on the vendor window runs the same refill by hand |
 | Consumables (`modules/consumables/`) | Five character-specific macros that always use the best available item or spell in your bags: AutoPotion, AutoManaPotion, AutoFood, AutoDrink, AutoBandage. You press the key; the module keeps the macro text. AutoFood prefers Well Fed food. |
 | Experience (`modules/xp/`) | Rolling XP per hour and time to level on a Blizzard-native bar, with rested and banked quest XP overlays, active bonus lines, and reputation tracking at max level. |
 

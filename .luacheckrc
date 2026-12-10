@@ -56,6 +56,7 @@ read_globals = {
   "Syndicator", -- soft guest: presence-gated at every call, verified live in game
   "C_EventUtils",
   "C_Map",
+  "C_MerchantFrame", -- ammo merchant info (namespaced table form, forever Mainline)
   "C_SkillInfo",
   "C_Timer",
   "canaccessvalue",
@@ -86,6 +87,7 @@ read_globals = {
   "GetMerchantItemID",
   "BuyMerchantItem",
   "GetMoney",
+  "MerchantFrame", -- ammo Fill Ammo button parents to the vendor window
   "GetNumMacros",
   "GetProfessionInfo",
   "GetProfessions",

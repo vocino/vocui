@@ -4,10 +4,11 @@ local Data = ammo.Data
 local Scan = {}
 ammo.Scan = Scan
 
--- The refill engine: one merchant visit, one purchase. The window
+-- The refill engine: one merchant visit, one order. The window
 -- opens, the stock is read, the best known projectile is bought to
--- fill the free slots, and the visit is announced. Nothing polls,
--- and nothing repeats while the window stays open.
+-- fill the free capacity (whole stacks while they fit, a partial
+-- stack for the remainder), and the visit is announced. Nothing
+-- polls, and nothing repeats while the window stays open.
 
 local frame = nil
 
@@ -83,35 +84,155 @@ function Scan.ownedFamily(family)
   return owned
 end
 
+-- One vendor row's spendable facts, either shape: the namespaced
+-- MerchantItemInfo table first, the bare positional returns where a
+-- client lacks the namespace. Nil when unreadable; the caller gates
+-- on the fields, never on the shape.
+local function fetchInfo(index)
+  if type(C_MerchantFrame) == "table" and type(C_MerchantFrame.GetItemInfo) == "function" then
+    local ok, info = pcall(C_MerchantFrame.GetItemInfo, index)
+    if ok and type(info) == "table" then
+      return {
+        price = info.price,
+        stackCount = info.stackCount,
+        numAvailable = info.numAvailable,
+        isPurchasable = info.isPurchasable,
+        extendedCost = info.hasExtendedCost,
+        currencyID = info.currencyID,
+      }
+    end
+  end
+  if type(GetMerchantItemInfo) == "function" then
+    local okInfo, _, _, price, stackCount, numAvailable, isPurchasable, _, extendedCost, currencyID =
+      pcall(GetMerchantItemInfo, index)
+    if okInfo then
+      return {
+        price = price,
+        stackCount = stackCount,
+        numAvailable = numAvailable,
+        isPurchasable = isPurchasable,
+        extendedCost = extendedCost,
+        currencyID = currencyID,
+      }
+    end
+  end
+  return nil
+end
+
 -- One vendor's spendable stock for a single list entry, or nil when
 -- the entry is absent, sold out, unusable, or costs anything but
--- gold. Position-sensitive: price, stack size, availability, and
--- the extended-cost flags ride where Blizzard puts them.
+-- gold. The bare form is position-sensitive (price, stack size,
+-- availability, and the extended-cost flags ride where Blizzard
+-- puts them); the namespaced form reads by field name.
 local function usableEntry(index, id)
-  local okInfo, _, _, price, stackCount, numAvailable, isPurchasable, _, extendedCost, currencyID =
-    pcall(GetMerchantItemInfo, index)
-  if not okInfo then
+  local info = fetchInfo(index)
+  if type(info) ~= "table" then
     return nil
   end
-  if type(price) ~= "number" or price <= 0 then
+  if type(info.price) ~= "number" or info.price <= 0 then
     return nil
   end
-  if type(stackCount) ~= "number" or stackCount <= 0 then
+  if type(info.stackCount) ~= "number" or info.stackCount <= 0 then
     return nil
   end
-  if isPurchasable ~= true then
+  if info.isPurchasable ~= true then
     return nil
   end
-  if extendedCost then
+  if info.extendedCost then
     return nil
   end
-  if currencyID ~= nil then
+  if info.currencyID ~= nil then
     return nil
   end
-  if numAvailable == 0 then
+  if info.numAvailable == 0 then
     return nil
   end
-  return { index = index, id = id, price = price, stackCount = stackCount, numAvailable = numAvailable }
+  return { index = index, id = id, price = info.price, stackCount = info.stackCount, numAvailable = info.numAvailable }
+end
+
+-- The merchant info reader: the namespaced table form first (the
+-- only read Forever's own merchant frame uses), the bare positional
+-- form where a client lacks the namespace. True when at least one
+-- form answers, so a client with either one scans.
+local function infoReadable()
+  if type(C_MerchantFrame) == "table" and type(C_MerchantFrame.GetItemInfo) == "function" then
+    return true
+  end
+  return type(GetMerchantItemInfo) == "function"
+end
+
+-- The merchant globals the scan stands on, each named when it is
+-- not a function. The info counts when either form answers; a
+-- missing entry degrades the scan instead of erroring, and naming
+-- it tells a broken client from an empty vendor.
+function Scan.missingMerchantAPI()
+  local missing = {}
+  if type(GetMerchantNumItems) ~= "function" then
+    missing[#missing + 1] = "GetMerchantNumItems"
+  end
+  if type(GetMerchantItemID) ~= "function" then
+    missing[#missing + 1] = "GetMerchantItemID"
+  end
+  if not infoReadable() then
+    missing[#missing + 1] = "GetMerchantItemInfo"
+  end
+  return missing
+end
+
+-- The survey: one line per merchant index naming what the scan
+-- sees (id, wanted family, and the raw usability fields), so a "no
+-- arrows or bullets" report names the failing gate instead of
+-- guessing. Unlisted ids still show: a wanted-looking id reading
+-- unlisted means the game runs a list without it. Ids read without
+-- their info still list (info unreadable), so a client missing one
+-- global still shows the stock. Pure readout, never buys.
+function Scan.survey()
+  local lines = {}
+  if type(GetMerchantNumItems) ~= "function" then
+    return lines
+  end
+  if type(GetMerchantItemID) ~= "function" then
+    return lines
+  end
+  local okNum, num = pcall(GetMerchantNumItems)
+  if not okNum or type(num) ~= "number" or num <= 0 then
+    return lines
+  end
+  for index = 1, num do
+    local okID, id = pcall(GetMerchantItemID, index)
+    if not okID or type(id) ~= "number" then
+      lines[#lines + 1] = index .. ": unreadable id"
+    else
+      local family = Data.WANTED[id]
+      if not family then
+        lines[#lines + 1] = index .. ": id " .. id .. " unlisted"
+      else
+        local info = fetchInfo(index)
+        if type(info) ~= "table" then
+          lines[#lines + 1] = index .. ": id " .. id .. " " .. family .. " unreadable info"
+        else
+          lines[#lines + 1] = index
+            .. ": id "
+            .. id
+            .. " "
+            .. family
+            .. " price "
+            .. tostring(info.price)
+            .. " stack "
+            .. tostring(info.stackCount)
+            .. " avail "
+            .. tostring(info.numAvailable)
+            .. " buyable "
+            .. tostring(info.isPurchasable)
+            .. " ext "
+            .. tostring(info.extendedCost)
+            .. " cur "
+            .. tostring(info.currencyID)
+        end
+      end
+    end
+  end
+  return lines
 end
 
 -- One pass over the merchant's list: every wanted id with its
@@ -121,7 +242,10 @@ function Scan.scanMerchant()
   if type(GetMerchantNumItems) ~= "function" then
     return stock
   end
-  if type(GetMerchantItemID) ~= "function" or type(GetMerchantItemInfo) ~= "function" then
+  if type(GetMerchantItemID) ~= "function" then
+    return stock
+  end
+  if not infoReadable() then
     return stock
   end
   local okNum, num = pcall(GetMerchantNumItems)
@@ -175,12 +299,13 @@ function Scan.choose(stock, ownedArrows, ownedBullets, subtype)
   return { id = best.bullets, family = "bullets", entry = stock[best.bullets] }
 end
 
--- Free slots in quiver containers of one family only: quivers
--- for arrows, ammo pouches for bullets. The worn container of each
--- bag decides; a general bag or the backpack never counts, so the
--- purchase can never spill ammo into them. Unknown containers fail
--- closed: an unreadable bag contributes nothing.
-function Scan.pouchSlots(family)
+-- Worn quiver containers of one family only: quivers for arrows,
+-- ammo pouches for bullets. The worn container of each bag decides;
+-- a general bag or the backpack never counts, so the purchase can
+-- never spill ammo into them. Unknown containers fail closed: an
+-- unreadable bag contributes nothing.
+local function pouchBags(family)
+  local bags = {}
   local wantSubclass = nil
   if family == "arrows" then
     wantSubclass = Data.QUIVER_SUBCLASS
@@ -188,26 +313,24 @@ function Scan.pouchSlots(family)
     wantSubclass = Data.AMMOPOUCH_SUBCLASS
   end
   if wantSubclass == nil then
-    return 0
+    return bags
   end
   if type(C_Container) ~= "table" then
-    return 0
+    return bags
   end
-  local freeFn = C_Container.GetContainerNumFreeSlots
   local toInvFn = C_Container.ContainerIDToInventoryID
-  if type(freeFn) ~= "function" or type(toInvFn) ~= "function" then
-    return 0
+  if type(toInvFn) ~= "function" then
+    return bags
   end
   if type(GetInventoryItemID) ~= "function" then
-    return 0
+    return bags
   end
   if type(C_Item) ~= "table" or type(C_Item.GetItemInfo) ~= "function" then
-    return 0
+    return bags
   end
   if type(NUM_BAG_SLOTS) ~= "number" then
-    return 0
+    return bags
   end
-  local free = 0
   for bag = 1, NUM_BAG_SLOTS do
     local okInv, invSlot = pcall(toInvFn, bag)
     if okInv and type(invSlot) == "number" then
@@ -215,11 +338,59 @@ function Scan.pouchSlots(family)
       if okItem and type(bagItem) == "number" then
         local okInfo, _, _, _, _, _, _, _, _, _, _, _, classID, subclassID = pcall(C_Item.GetItemInfo, bagItem)
         if okInfo and classID == Data.QUIVER_CLASS and subclassID == wantSubclass then
-          local okFree, slots = pcall(freeFn, bag)
-          if okFree and type(slots) == "number" and slots > 0 then
-            free = free + slots
+          bags[#bags + 1] = bag
+        end
+      end
+    end
+  end
+  return bags
+end
+
+-- Free units for one projectile id in its family containers: empty
+-- slots take a full stack, partial stacks of the same id top up to
+-- it, anything else holds. Only quiver or pouch bags count, so the
+-- order can never spill into general bags. Slots the client cannot
+-- read contribute nothing. Without the slot reads, empty slots take
+-- a full stack each from the free count, the same shape as before.
+function Scan.roomFor(id, family, stackMax)
+  if type(id) ~= "number" then
+    return 0
+  end
+  if type(stackMax) ~= "number" or stackMax < 1 then
+    return 0
+  end
+  local bags = pouchBags(family)
+  if #bags == 0 then
+    return 0
+  end
+  local detailed = type(C_Container) == "table"
+    and type(C_Container.GetContainerNumSlots) == "function"
+    and type(C_Container.GetContainerItemInfo) == "function"
+  local freeFn = type(C_Container) == "table" and C_Container.GetContainerNumFreeSlots or nil
+  local free = 0
+  for _, bag in ipairs(bags) do
+    if detailed then
+      local okSlots, slots = pcall(C_Container.GetContainerNumSlots, bag)
+      if okSlots and type(slots) == "number" then
+        for slot = 1, slots do
+          local okInfo, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+          if okInfo and info == nil then
+            free = free + stackMax
+          elseif okInfo and type(info) == "table" and type(info.hyperlink) == "string" then
+            local slotID = tonumber(string.match(info.hyperlink, "item:(%d+)"))
+            if slotID == id then
+              local count = tonumber(info.stackCount) or 0
+              if count < stackMax then
+                free = free + (stackMax - count)
+              end
+            end
           end
         end
+      end
+    elseif type(freeFn) == "function" then
+      local okFree, slots = pcall(freeFn, bag)
+      if okFree and type(slots) == "number" and slots > 0 then
+        free = free + slots * stackMax
       end
     end
   end
@@ -237,13 +408,14 @@ local function funds()
   return nil
 end
 
--- Stacks to buy: every free slot filled, bounded by the purse
--- (past the gold floor) and by limited vendor stock. Pure.
-function Scan.quantity(entry, freeSlots, money)
+-- Units to buy: every unit of free capacity filled, bounded by
+-- the purse (past the gold floor) and by limited vendor stock (the
+-- shelf counts stacks, so it scales by the stack size). Pure.
+function Scan.quantity(entry, need, money)
   if type(entry) ~= "table" then
     return 0
   end
-  if type(freeSlots) ~= "number" or freeSlots < 1 then
+  if type(need) ~= "number" or need < 1 then
     return 0
   end
   if type(money) ~= "number" then
@@ -252,19 +424,22 @@ function Scan.quantity(entry, freeSlots, money)
   if type(entry.price) ~= "number" or type(entry.stackCount) ~= "number" then
     return 0
   end
+  if entry.stackCount < 1 then
+    return 0
+  end
   local unit = entry.price / entry.stackCount
   if unit <= 0 then
     return 0
   end
   local affordable = math.floor((money - Data.GOLD_FLOOR) / unit)
-  local stacks = math.min(freeSlots, affordable)
-  if type(entry.numAvailable) == "number" and entry.numAvailable >= 0 then
-    stacks = math.min(stacks, entry.numAvailable)
+  local buy = math.min(need, affordable)
+  if type(entry.numAvailable) == "number" and entry.numAvailable > 0 then
+    buy = math.min(buy, entry.numAvailable * entry.stackCount)
   end
-  if stacks < 1 then
+  if buy < 1 then
     return 0
   end
-  return stacks
+  return math.floor(buy)
 end
 
 -- One refill attempt. Manual (the slash line) reports why nothing
@@ -290,17 +465,22 @@ function Scan.refresh(manual)
   local pick = Scan.choose(stock, Scan.ownedFamily("arrows"), Scan.ownedFamily("bullets"), Scan.weaponSubtype())
   if pick == nil then
     if manual then
-      ns.say("no arrows or bullets at this vendor")
+      local missing = Scan.missingMerchantAPI()
+      if #missing > 0 then
+        ns.say("missing merchant API: " .. table.concat(missing, ", "))
+      else
+        ns.say("no arrows or bullets at this vendor")
+      end
     end
     return false
   end
-  local free = Scan.pouchSlots(pick.family)
+  local free = Scan.roomFor(pick.id, pick.family, pick.entry.stackCount)
   local money = funds()
   if money == nil then
     return false
   end
-  local stacks = Scan.quantity(pick.entry, free, money)
-  if stacks < 1 then
+  local units = Scan.quantity(pick.entry, free, money)
+  if units < 1 then
     if manual then
       if free < 1 then
         ns.say("no quiver or ammo pouch space")
@@ -313,21 +493,42 @@ function Scan.refresh(manual)
   if type(BuyMerchantItem) ~= "function" then
     return false
   end
-  if stacks > 1 then
-    pcall(BuyMerchantItem, pick.entry.index, stacks)
-  else
-    pcall(BuyMerchantItem, pick.entry.index)
+  local bought, remaining = 0, units
+  while remaining > 0 do
+    local qty = math.min(pick.entry.stackCount, remaining)
+    local okBuy
+    if qty == pick.entry.stackCount then
+      okBuy = pcall(BuyMerchantItem, pick.entry.index)
+    else
+      okBuy = pcall(BuyMerchantItem, pick.entry.index, qty)
+    end
+    if not okBuy then
+      break
+    end
+    bought, remaining = bought + qty, remaining - qty
   end
-  local total = stacks * pick.entry.stackCount
+  if bought < 1 then
+    if manual then
+      if pick.family == "arrows" then
+        ns.say("could not buy arrows")
+      else
+        ns.say("could not buy bullets")
+      end
+    end
+    return false
+  end
   if pick.family == "arrows" then
-    ns.say("bought " .. total .. " arrows")
+    ns.say("bought " .. bought .. " arrows")
   else
-    ns.say("bought " .. total .. " bullets")
+    ns.say("bought " .. bought .. " bullets")
   end
   return true
 end
 
 function Scan.setEnabled(on)
+  if ammo.Button then
+    ammo.Button.setEnabled(on)
+  end
   if frame == nil then
     return
   end
@@ -344,6 +545,9 @@ end
 
 local function onEvent(_, event)
   if event == "MERCHANT_SHOW" then
+    if ammo.Button then
+      ammo.Button.init()
+    end
     Scan.refresh(false)
   end
 end
