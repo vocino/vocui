@@ -3,11 +3,13 @@ local slash = {}
 ns.slash = slash
 
 -- Slash grammar: the bare command does the one main thing (open the
--- package settings; there is no window yet), `config` opens the panel,
--- `help` lists the rest, and anything unrecognized prints help instead
--- of acting, so a typo can never toggle anything.
+-- package settings; there is no window yet), `guests` lists what
+-- VocUI sees beside itself, `config` opens the panel, `help` lists
+-- the rest, and anything unrecognized prints help instead of acting,
+-- so a typo can never toggle anything.
 ns.HELP = {
   "/vui          open Settings > AddOns > VocUI",
+  "/vui guests   list what VocUI sees beside itself",
   "/vui config   open Settings > AddOns > VocUI",
   "/vui help     this list (/vocui works too)",
 }
@@ -37,6 +39,12 @@ function slash.run(msg)
   if cmd == "" or cmd == "config" then
     ns.play("open")
     ns.settings.Open()
+    return
+  end
+  -- Core subcommands: `guests` reports integrations on the slash
+  -- line, where status lists live. Anything else below is modules.
+  if cmd == "guests" and ns.guests and type(ns.guests.report) == "function" then
+    ns.guests.report()
     return
   end
   -- Module subcommands: "/vui <module> ..." delegates to the module,

@@ -6,18 +6,20 @@ ns.settings = settings
 -- AddOns > VocUI). Modules gather on themed section pages beneath it
 -- (VocUI > Action Bars): one page per descriptor section, one master
 -- toggle per module on its page (wiki/Principles.md #24). The core
--- owns the parent category, the section pages, and the closing note;
--- modules own their toggle label, their job line, and their
--- RowChanged. No areas, no nesting: the tree stays two levels deep.
--- Free-text options, if a module ever has them, stay on the slash
--- line, and the panel says so.
+-- owns the parent category and the section pages; modules own their
+-- toggle label, their job line, and their RowChanged. No areas, no
+-- nesting: the tree stays two levels deep. Pages hold headers,
+-- controls, and read-only status rows on the native row template;
+-- the full status list also lives on the slash line (`/vui guests`),
+-- and free-text options, if a module ever has them, stay there too.
+-- The compartment hover and `/vui help` teach the slash line.
 local category
 
 -- A section header is the one plain-text element the vertical layout
 -- offers. Guarded: the panel is complete without it. The core calls
 -- this on each section page so a page leads with what each module
--- does.
-function settings.AddNote(page, text)
+-- does. The tooltip is optional and renders through the engine.
+function settings.AddNote(page, text, tooltip)
   if type(page) ~= "table" then
     return
   end
@@ -32,7 +34,45 @@ function settings.AddNote(page, text)
     -- (Blizzard_SettingsPanel.lua); the stub signature is short an argument.
     ---@diagnostic disable-next-line: redundant-parameter
     local layout = SettingsPanel:GetLayout(page)
-    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(text))
+    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(text, tooltip))
+  end)
+end
+
+-- One read-only status row on the given page: VocUI's sized row
+-- template (core/StatusRow.xml) with name-only data and no control
+-- attached, so status lists read as quiet body text instead of
+-- stacked headers. The template inherits Blizzard's own
+-- SettingsListElementTemplate unchanged and adds the control-row
+-- size only (the bare template carries no <Size>, so its frames get
+-- a zero extent and never paint). The engine still owns the font,
+-- the size, the hover, and the tooltip; the core passes plain
+-- strings. Guarded: without the factory the page stays headers and
+-- controls, and the slash line owns the list.
+function settings.AddStatus(page, text, tooltip)
+  if type(page) ~= "table" then
+    return
+  end
+  if type(text) ~= "string" then
+    return
+  end
+  if type(Settings) ~= "table" or type(Settings.CreateElementInitializer) ~= "function" then
+    return
+  end
+  if not (SettingsPanel and type(SettingsPanel.GetLayout) == "function") then
+    return
+  end
+  pcall(function()
+    local initializer = Settings.CreateElementInitializer("VocUIStatusRowTemplate", {
+      name = text,
+      tooltip = tooltip,
+    })
+    if initializer ~= nil then
+      -- GetLayout takes the category in Blizzard's own code
+      -- (Blizzard_SettingsPanel.lua); the stub signature is short an argument.
+      ---@diagnostic disable-next-line: redundant-parameter
+      local layout = SettingsPanel:GetLayout(page)
+      layout:AddInitializer(initializer)
+    end
   end)
 end
 
@@ -258,12 +298,12 @@ local function buildModuleToggle(page, mod)
   if type(mod.opts) ~= "function" or type(mod.defaults) ~= "table" then
     return 0
   end
-  local label = toggleLabel(mod)
-  ns.settings.AddNote(page, mod.job or label)
   local state = mod.opts()
   if type(state) ~= "table" then
     return 0
   end
+  local label = toggleLabel(mod)
+  ns.settings.AddNote(page, mod.job or label)
   return ns.settings.BuildPage(page, "VocUI_" .. tostring(mod.name) .. "_", state, mod.defaults, {
     {
       key = "enabled",
@@ -318,26 +358,39 @@ local function panelWanted(mod)
   return available and true or false
 end
 
--- Soft integrations on the root page: every known guest with its
--- live status, so the tree answers what VocUI sees beside itself.
--- Active means loaded this session and read by a module; anything
--- else names its state instead of pretending.
+-- Soft integrations on the root page: one header naming the group,
+-- then one read-only status row per known guest, so the tree answers
+-- what VocUI sees beside itself with headers and rows instead of
+-- stacked bare headers. Active means loaded this session and read by
+-- a module; anything else names its state instead of pretending.
+-- Without the element factory the block stays off entirely and the
+-- slash line (`/vui guests`) owns the list alone.
 local function buildIntegrations()
+  if type(Settings) ~= "table" or type(Settings.CreateElementInitializer) ~= "function" then
+    return
+  end
   if type(ns.guests) ~= "table" then
     return
   end
   if type(ns.guests.Status) ~= "function" or type(ns.guests.Line) ~= "function" then
     return
   end
+  if type(ns.guests.Detail) ~= "function" then
+    return
+  end
   if type(ns.guests.KNOWN) ~= "table" then
     return
   end
-  note("Dependencies: none")
-  note("Integrations")
+  settings.AddNote(category, "Integrations", "Other addons VocUI reads when they are loaded; none required")
   for _, name in ipairs(ns.guests.KNOWN) do
     local ok, line = pcall(ns.guests.Line, name)
+    local okd, detail = pcall(ns.guests.Detail, name)
     if ok and type(line) == "string" then
-      note(line)
+      local tip = nil
+      if okd and type(detail) == "string" then
+        tip = detail
+      end
+      settings.AddStatus(category, line, tip)
     end
   end
 end
@@ -402,7 +455,7 @@ function settings.Init()
   end
   buildIntegrations()
   if built ~= 0 then
-    note("More on the slash line: /vui help")
+    settings.AddStatus(category, "More on the slash line: /vui help")
   end
 end
 

@@ -317,10 +317,7 @@ do
   )
   check("section holds the working master toggle", #toggles == 1 and toggles[1].label == "Demo Toggle")
   check("a broken toggle never breaks the section", #said == 1 and said[1]:find("oops", 1, true) ~= nil)
-  check(
-    "job note leads, slash-line note closes",
-    headers[1] == "demo job" and headers[#headers] == "More on the slash line: /vui help"
-  )
+  check("job note leads and nothing else follows", #headers == 1 and headers[1] == "demo job")
   ns.settings.Open()
   check("open goes to the category", openedID == 7)
   ns.settings.Init()
@@ -384,18 +381,53 @@ do
     end,
   }
   check("a loaded guest is not Active until used", ns.guests.Status("Syndicator") == "loaded, not used")
+  check(
+    "detail names the loaded-but-unused state",
+    ns.guests.Detail("Syndicator") == "Loaded, but no VocUI module reads it"
+  )
   ns.guests.MarkUsed("Syndicator")
   check("a loaded and used guest is Active", ns.guests.IsActive("Syndicator") == true)
   check("a loaded and used guest reads Active", ns.guests.Status("Syndicator") == "Active")
   check("line names the guest and its status", ns.guests.Line("Syndicator") == "Syndicator: Active")
+  check(
+    "detail names the active state",
+    ns.guests.Detail("Syndicator") == "Loaded and read by a VocUI module this session"
+  )
   ns.guests.MarkUsed("Baganator")
   check("a used guest that is not loaded stays not loaded", ns.guests.Status("Baganator") == "not loaded")
+  check("detail names the unloaded state", ns.guests.Detail("Journalator") == "Not loaded this session")
   _G.C_AddOns = nil
 end
 
--- Settings.lua Init: the root page lists integrations with live status
+-- Guests.lua report: the slash line owns the status list, so settings
+-- pages hold headers and controls only and never stack bare headers
 do
-  local headers = {}
+  local ns = loadCore()
+  _G.C_AddOns = {
+    IsAddOnLoaded = function(name)
+      return name == "Syndicator"
+    end,
+  }
+  ns.guests.MarkUsed("Syndicator")
+  local printed = capturePrint(function()
+    ns.guests.report()
+  end)
+  check(
+    "report says integrations once, then every guest",
+    #printed == 1 + #ns.guests.KNOWN and printed[1]:find("integrations", 1, true) ~= nil
+  )
+  check(
+    "report lists every guest with live status",
+    printed[2] == "  Baganator: not loaded"
+      and printed[3] == "  Journalator: not loaded"
+      and printed[4] == "  Syndicator: Active"
+  )
+  _G.C_AddOns = nil
+end
+
+-- Settings.lua Init: the root status page is one header plus quiet rows
+do
+  local headers, rows = {}, {}
   _G.Settings = {
     RegisterVerticalLayoutCategory = function(n)
       return {
@@ -406,17 +438,30 @@ do
       }
     end,
     RegisterAddOnCategory = function() end,
+    RegisterAddOnSetting = function(page, variable, key, tbl, vtype, label, default)
+      local s = { page = page, key = key, vtype = vtype, label = label }
+      s.SetValueChangedCallback = function(_, fn)
+        s.callback = fn
+      end
+      return s
+    end,
+    CreateCheckbox = function()
+      return {}
+    end,
+    CreateElementInitializer = function(template, data)
+      rows[#rows + 1] = { template = template, name = data.name, tooltip = data.tooltip }
+      return rows[#rows]
+    end,
   }
   _G.SettingsPanel = {
     GetLayout = function()
       return {
-        AddInitializer = function(_, init)
-          headers[#headers + 1] = init
-        end,
+        AddInitializer = function(_, init) end,
       }
     end,
   }
-  _G.CreateSettingsListSectionHeaderInitializer = function(text)
+  _G.CreateSettingsListSectionHeaderInitializer = function(text, tooltip)
+    headers[#headers + 1] = { text = text, tooltip = tooltip }
     return text
   end
   _G.C_AddOns = {
@@ -426,17 +471,39 @@ do
   }
   local ns = loadCore()
   ns.db = {}
+  ns.modules.Register({
+    name = "demo",
+    title = "Demo",
+    toggle = "Demo Toggle",
+    job = "demo job",
+    section = "Action Bars",
+    init = function() end,
+    opts = function()
+      return ns.config.Section("modules.demo", { enabled = true })
+    end,
+    defaults = { enabled = true },
+    RowChanged = function() end,
+  })
   ns.guests.MarkUsed("Syndicator")
   ns.settings.Init()
-  local found = {}
-  for _, h in ipairs(headers) do
-    found[h] = true
-  end
-  check("root names the dependency state", found["Dependencies: none"] == true)
-  check("root lists the integrations", found["Integrations"] == true)
-  check("a loaded and used guest reads Active on the root", found["Syndicator: Active"] == true)
-  check("an unloaded guest names its state on the root", found["Baganator: not loaded"] == true)
-  check("every known guest has a root line", found["Journalator: not loaded"] == true)
+  check(
+    "root leads with the job, then the integrations header",
+    #headers == 2 and headers[1].text == "demo job" and headers[2].text == "Integrations"
+  )
+  check("integrations header teaches the policy", headers[2].tooltip ~= nil)
+  check(
+    "guest states read as quiet rows on the sized status template",
+    #rows == 4
+      and rows[1].template == "VocUIStatusRowTemplate"
+      and rows[1].name == "Baganator: not loaded"
+      and rows[2].name == "Journalator: not loaded"
+      and rows[3].name == "Syndicator: Active"
+  )
+  check(
+    "rows hover with what the state means",
+    rows[1].tooltip == "Not loaded this session" and rows[3].tooltip == "Loaded and read by a VocUI module this session"
+  )
+  check("slash hint closes the page as a quiet row", rows[4].name == "More on the slash line: /vui help")
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer, _G.C_AddOns = nil, nil, nil, nil
 end
 
@@ -674,6 +741,7 @@ do
   check("long slash is /vocui", _G.SLASH_VOCUI2 == "/vocui")
   check("slash handler installed", type(_G.SlashCmdList.VOCUI) == "function")
   check("config sits second to last", ns.HELP[#ns.HELP - 1]:find("config", 1, true) ~= nil)
+  check("guests lists beside-itself before config", ns.HELP[2]:find("guests", 1, true) ~= nil)
   check(
     "help is last and names the long form",
     ns.HELP[#ns.HELP]:find("help", 1, true) ~= nil and ns.HELP[#ns.HELP]:find("/vocui", 1, true) ~= nil
@@ -703,6 +771,14 @@ do
   end)
   check("typos print help, never act", opened == 3 and #lines == 2 * (1 + #ns.HELP))
   check("help lines carry the prefix", lines[1]:find("^|cff66ccffVocUI|r: ") ~= nil)
+
+  local guestsOut = capturePrint(function()
+    _G.SlashCmdList.VOCUI("guests")
+  end)
+  check(
+    "guests reports status on slash, never opening",
+    opened == 3 and #guestsOut == 1 + #ns.guests.KNOWN and guestsOut[2] == "  Baganator: not loaded"
+  )
 end
 
 -- Main.lua: the addon compartment (gold title, job line, slash hint)

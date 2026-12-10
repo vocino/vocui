@@ -52,7 +52,31 @@ function guests.Status(name)
   return "not loaded"
 end
 
--- One root-page line per guest: "Syndicator: Active".
+-- One status line per guest: "Syndicator: Active".
 function guests.Line(name)
   return tostring(name) .. ": " .. guests.Status(name)
+end
+
+-- One tooltip line per guest: what the state means for this session.
+-- Status rows on the root page hover with this; the row itself stays
+-- a quiet read-only line.
+function guests.Detail(name)
+  if guests.IsActive(name) then
+    return "Loaded and read by a VocUI module this session"
+  end
+  if guests.IsLoaded(name) then
+    return "Loaded, but no VocUI module reads it"
+  end
+  return "Not loaded this session"
+end
+
+-- The slash-line status report: every known guest with its live
+-- status. Status lists live here, on chat, because settings pages
+-- hold headers and controls only, never stacked text
+-- (wiki/Craft.md, "Settings panels").
+function guests.report()
+  ns.say("integrations")
+  for _, name in ipairs(guests.KNOWN) do
+    print("  " .. guests.Line(name))
+  end
 end

@@ -1,0 +1,23 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.blizzard.com/wow/ui/
+..\Blizzard_SharedXML\UI.xsd">
+
+  <!-- VocUI status row: the native list-element row with a real extent.
+    Blizzard's own SettingsListElementTemplate carries no <Size>, so a
+    bare element initializer gets a zero-height frame and never paints
+    (the root page showed its header with no rows). This inherits that
+    template, adds the control-row size only (280 by 26, Craft "Panel
+    construction"), names the parent's mixin explicitly, and wires its
+    OnLoad: the base template carries no top-level Scripts block (only
+    the tooltip child wires OnLoad), so without this the mixin's OnLoad
+    never runs, cbrHandles is never built, Init fails, and the row
+    hovers (the tooltip child keeps its mixin) with no text. The engine
+    still owns the font, the color, the hover, and the tooltip with no
+    custom art. -->
+  <Frame name="VocUIStatusRowTemplate" inherits="SettingsListElementTemplate" mixin="SettingsListElementMixin" virtual="true">
+    <Size x="280" y="26"/>
+    <Scripts>
+      <OnLoad method="OnLoad"/>
+    </Scripts>
+  </Frame>
+
+</Ui>

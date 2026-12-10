@@ -21,6 +21,7 @@ core/Guests.lua
 core/Inventory.lua
 core/Modules.lua
 core/Settings.lua
+core/StatusRow.xml
 core/Slash.lua
 core/Main.lua
 modules/ammo/Ammo.lua
