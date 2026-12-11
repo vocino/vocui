@@ -5,7 +5,8 @@
     "forever"
   ],
   "ignore": [
-    "tests/**"
+    "tests/**",
+    ".reference/**"
   ],
   "globals": {
     "read": [
@@ -47,7 +48,6 @@
       "C_ToyBox",
       "canaccessvalue",
       "C_TradeSkillUI",
-      "EventRegistry",
       "ProfessionsRecipeListRecipeMixin",
       "ClearCursor",
       "DeleteMacro",

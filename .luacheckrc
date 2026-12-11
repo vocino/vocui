@@ -7,12 +7,17 @@ std = "lua51"
 max_line_length = false
 self = false
 unused_args = false
+-- The Blizzard UI source mirror lives here for API verification
+-- (wiki/API-Verification.md) and is not this package: CI never sees
+-- it, and these patterns keep local runs on the package too.
+exclude_files = {
+  ".reference/**",
+}
 
 -- Globals this package owns: the SavedVariable, slash registration,
 -- and the addon compartment entry points named in the .toc.
 globals = {
   "VocUIDB",
-  "VocXPDB", -- guest read: one-time migration from a standalone VocXP profile
   "SLASH_VOCUI1", "SLASH_VOCUI2",
   "SlashCmdList",
   "VocUI_CompartmentClick", "VocUI_CompartmentEnter", "VocUI_CompartmentLeave",
@@ -52,7 +57,6 @@ read_globals = {
   "C_SpellBook",
   "C_ToyBox",
   "C_TradeSkillUI",
-  "EventRegistry",
   "ProfessionsRecipeListRecipeMixin",
   "C_AddOns",
   "Syndicator", -- soft guest: presence-gated at every call, verified live in game
@@ -127,6 +131,7 @@ read_globals = {
   "UnitXPMax",
   "WOW_PROJECT_ID",
   "WOW_PROJECT_MAINLINE",
+  "VocXPDB", -- guest read only: one-time migration from a standalone VocXP profile
 }
 
 -- Tests install stubs onto _G by design.

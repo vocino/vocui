@@ -242,6 +242,10 @@ function Scan.hookRecipeList()
     return false
   end
   local mixin = ProfessionsRecipeListRecipeMixin
+  -- Defined on the mixin in Blizzard's own source
+  -- (Blizzard_ProfessionsRecipeList.lua:356); the analyzer's forever
+  -- data lacks the field. The type check below is the real guard.
+  ---@diagnostic disable-next-line: undefined-field
   if type(mixin.SetCraftableCount) ~= "function" then
     return false
   end
