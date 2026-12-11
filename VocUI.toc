@@ -32,6 +32,9 @@ modules/consumables/Consumables.lua
 modules/consumables/Data.lua
 modules/consumables/Build.lua
 modules/consumables/Scan.lua
+modules/crafting/Crafting.lua
+modules/crafting/Logic.lua
+modules/crafting/Scan.lua
 modules/drawer/Drawer.lua
 modules/drawer/Parse.lua
 modules/drawer/Flyout.lua

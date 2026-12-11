@@ -3956,5 +3956,426 @@ do -- settings: the toggle gathers on a Gear page
   ns.db = nil
 end
 
+-- Crafting module: vendor-fillable recipe counts
+local CRAFTING = {
+  "modules/crafting/Crafting.lua",
+  "modules/crafting/Logic.lua",
+  "modules/crafting/Scan.lua",
+}
+local function loadCrafting()
+  local ns = loadCore()
+  for _, file in ipairs(CRAFTING) do
+    assert(loadfile(file))("VocUI", ns)
+  end
+  return ns
+end
+
+-- Stub reagent ids for the cooking scenario: Big Bear Meat, Hot
+-- Spices, and the Big Bear Steak recipe. Test-only numbers, never
+-- shipped: live ids resolve from the recipe schematic in game.
+local MEAT, SPICE, STEAK = 1111, 2222, 3333
+
+local function steakSchematic()
+  return {
+    reagentSlotSchematics = {
+      { quantityRequired = 1, required = true, reagents = { { itemID = MEAT } } },
+      { quantityRequired = 1, required = true, reagents = { { itemID = SPICE } } },
+    },
+  }
+end
+
+local function fakeButton(recipeID, learned)
+  local button = { learned = learned }
+  button.Count = {
+    text = nil,
+    shown = false,
+    SetText = function(_, text)
+      button.Count.text = text
+    end,
+    Show = function()
+      button.Count.shown = true
+    end,
+  }
+  function button.GetElementData()
+    return { data = { recipeInfo = { recipeID = recipeID } } }
+  end
+  return button
+end
+
+do -- descriptor: registered, sectioned, default on
+  local ns = loadCrafting()
+  local found = nil
+  for _, mod in ipairs(ns.modules.GetAll()) do
+    if mod.name == "crafting" then
+      found = mod
+    end
+  end
+  check("crafting registers its descriptor", found ~= nil and found.title == "Crafting")
+  check("crafting lives on a Crafting page", found ~= nil and found.section == "Crafting")
+  check("crafting toggle reads Vendor Craft Counts", found ~= nil and found.toggle == "Vendor Craft Counts")
+  check("crafting defaults on", found ~= nil and found.default == true)
+end
+
+do -- state: one toggle plus the persisted vendor memory
+  local ns = loadCrafting()
+  local defaults = ns.crafting.defaults
+  check("crafting keeps one toggle and a vendor set", defaults.enabled == true and type(defaults.vendor) == "table")
+  ns.db = {}
+  local live = ns.crafting.opts()
+  check("crafting state nests under modules", live == ns.db.modules.crafting)
+  ns.db = nil
+end
+
+do -- Logic.craftable: bags alone bind on the tightest reagent
+  local ns = loadCrafting()
+  local Logic = ns.crafting.Logic
+  local slots = { { need = 1, owned = 5 }, { need = 1, owned = 0 } }
+  check("a missing reagent crafts nothing", Logic.craftable(slots) == 0)
+  check("a full pantry crafts five", Logic.craftable({ { need = 1, owned = 5 }, { need = 1, owned = 7 } }) == 5)
+  check("pairs bind on the tighter half", Logic.craftable({ { need = 2, owned = 5 } }) == 2)
+  check("junk slots never gate", Logic.craftable({ nil, { owned = 5 }, { need = 0, owned = 9 } }) == 0)
+  check("no slots craft nothing", Logic.craftable({}) == 0 and Logic.craftable(nil) == 0)
+end
+
+do -- Logic.vendorCraftable: vendor slots refill without limit
+  local ns = loadCrafting()
+  local Logic = ns.crafting.Logic
+  local slots = { { need = 1, owned = 5 }, { need = 1, owned = 0, vendorID = SPICE } }
+  check("the vendor lifts the count to five", Logic.vendorCraftable(slots) == 5)
+  check(
+    "a stocked pantry needs no vendor",
+    Logic.vendorCraftable({ { need = 1, owned = 5 }, { need = 1, owned = 7 } }) == 5
+  )
+  check("all-vendor recipes read unbounded", Logic.vendorCraftable({ { need = 1, owned = 0, vendorID = 9 } }) == nil)
+  check("no slots bind nothing", Logic.vendorCraftable({}) == nil)
+end
+
+do -- Logic.shopping: only short vendor slots list what to buy
+  local ns = loadCrafting()
+  local Logic = ns.crafting.Logic
+  local slots = { { need = 1, owned = 5 }, { need = 1, owned = 0, vendorID = SPICE } }
+  local buy = Logic.shopping(slots, 5)
+  check("five steaks need five spices", #buy == 1 and buy[1].id == SPICE and buy[1].need == 5)
+  check("a stocked run buys nothing", #Logic.shopping(slots, 0) == 0)
+  local partial = Logic.shopping({ { need = 1, owned = 5 }, { need = 1, owned = 3, vendorID = SPICE } }, 5)
+  check("owned stock comes off the list", #partial == 1 and partial[1].need == 2)
+end
+
+do -- Logic.decide: the row text for each outcome
+  local ns = loadCrafting()
+  local Logic = ns.crafting.Logic
+  local slots = { { need = 1, owned = 5 }, { need = 1, owned = 0, vendorID = SPICE } }
+  local bare = Logic.decide(0, 5, slots)
+  check("an empty row reads plus-five", bare ~= nil and bare.text == " [+5] " and bare.count == 5)
+  check("the buy list travels with it", bare ~= nil and #bare.buy == 1 and bare.buy[1].need == 5)
+  local extra = Logic.decide(3, 5, { { need = 1, owned = 5 }, { need = 1, owned = 3, vendorID = SPICE } })
+  check("a stocked row reads base plus gain", extra ~= nil and extra.text == " [3+2] ")
+  check("no gain keeps Blizzard's text", Logic.decide(5, 5, slots) == nil)
+  check("an empty pantry keeps Blizzard's text", Logic.decide(0, 0, slots) == nil)
+  check("unbounded keeps Blizzard's text", Logic.decide(0, nil, slots) == nil)
+end
+
+do -- Logic.toSlot: schematic rows become evaluator slots
+  local ns = loadCrafting()
+  local Logic = ns.crafting.Logic
+  local counter = function(id)
+    return ({ [MEAT] = 5 })[id]
+  end
+  local memory = { [SPICE] = true }
+  local meat =
+    Logic.toSlot({ quantityRequired = 1, required = true, reagents = { { itemID = MEAT } } }, counter, memory)
+  check("meat counts bags, never a vendor", meat ~= nil and meat.need == 1 and meat.owned == 5 and meat.vendorID == nil)
+  local spice =
+    Logic.toSlot({ quantityRequired = 1, required = true, reagents = { { itemID = SPICE } } }, counter, memory)
+  check("spices read empty and vendor-known", spice ~= nil and spice.owned == 0 and spice.vendorID == SPICE)
+  check(
+    "optional reagents never gate",
+    Logic.toSlot({ quantityRequired = 1, required = false, reagents = { { itemID = MEAT } } }, counter, memory) == nil
+  )
+  check(
+    "currency costs never gate",
+    Logic.toSlot({ quantityRequired = 1, required = true, reagents = { { currencyID = 7 } } }, counter, memory) == nil
+  )
+  check(
+    "a missing need never gates",
+    Logic.toSlot({ required = true, reagents = { { itemID = MEAT } } }, counter, memory) == nil
+  )
+  local both = Logic.toSlot(
+    { quantityRequired = 2, required = true, reagents = { { itemID = MEAT }, { itemID = 1112 } } },
+    function(id)
+      return ({ [MEAT] = 5, [1112] = 2 })[id]
+    end,
+    {}
+  )
+  check("quality options sum", both ~= nil and both.need == 2 and both.owned == 7 and both.vendorID == nil)
+  check("junk rows read nil", Logic.toSlot(nil, counter, memory) == nil)
+end
+
+do -- decideFor: the cooking scenario end to end
+  local ns = loadCrafting()
+  ns.db = { modules = { crafting = { enabled = true, vendor = { [SPICE] = true } } } }
+  _G.C_TradeSkillUI = {
+    GetCraftableCount = function(id)
+      if id == STEAK then
+        return 0
+      end
+      return 0
+    end,
+    GetRecipeSchematic = function(id)
+      if id == STEAK then
+        return steakSchematic()
+      end
+    end,
+  }
+  _G.C_Item = {
+    GetItemCount = function(id)
+      if id == MEAT then
+        return 5
+      end
+      return 0
+    end,
+    GetItemNameByID = function(id)
+      if id == SPICE then
+        return "Hot Spices"
+      end
+      if id == MEAT then
+        return "Big Bear Meat"
+      end
+    end,
+  }
+  local decision = ns.crafting.Scan.decideFor(STEAK)
+  check(
+    "five meat and no spices craft five with a vendor",
+    decision ~= nil and decision.text == " [+5] " and decision.count == 5
+  )
+  check(
+    "the decision names five spices",
+    decision ~= nil and #decision.buy == 1 and decision.buy[1].id == SPICE and decision.buy[1].need == 5
+  )
+  local lines = ns.crafting.Scan.tipFor(STEAK)
+  check(
+    "the hover names the shopping list",
+    lines ~= nil and lines[1] == "Vendor: craft 5" and lines[2] == "Buy 5x Hot Spices"
+  )
+  _G.C_TradeSkillUI.GetCraftableCount = function()
+    return 3
+  end
+  _G.C_Item.GetItemCount = function(id)
+    return ({ [MEAT] = 5, [SPICE] = 3 })[id] or 0
+  end
+  local partial = ns.crafting.Scan.decideFor(STEAK)
+  check("three spices read three plus two", partial ~= nil and partial.text == " [3+2] ")
+  local quiet = ns.crafting.Scan.tipFor(99999)
+  check("an unknown recipe stays quiet", quiet == nil)
+  _G.C_TradeSkillUI, _G.C_Item = nil, nil
+  ns.db = nil
+end
+
+do -- annotate: the row carries the decision and nothing else
+  local ns = loadCrafting()
+  ns.db = { modules = { crafting = { enabled = true, vendor = { [SPICE] = true } } } }
+  _G.C_TradeSkillUI = {
+    GetCraftableCount = function()
+      return 0
+    end,
+    GetRecipeSchematic = function()
+      return steakSchematic()
+    end,
+  }
+  _G.C_Item = {
+    GetItemCount = function(id)
+      if id == MEAT then
+        return 5
+      end
+      return 0
+    end,
+  }
+  local button = fakeButton(STEAK, true)
+  check("the row reads plus-five", ns.crafting.Scan.annotate(button, false) == true)
+  check("the count shows and paints", button.Count.text == " [+5] " and button.Count.shown == true)
+  check("a hidden row stays hidden", ns.crafting.Scan.annotate(fakeButton(STEAK, true), true) == false)
+  check("an unlearned row stays dim", ns.crafting.Scan.annotate(fakeButton(STEAK, false), false) == false)
+  ns.db.modules.crafting.enabled = false
+  check("the toggle clears the row", ns.crafting.Scan.annotate(fakeButton(STEAK, true), false) == false)
+  ns.db.modules.crafting.enabled = true
+  _G.C_TradeSkillUI.GetCraftableCount = function()
+    return 5
+  end
+  _G.C_Item.GetItemCount = function()
+    return 5
+  end
+  local stocked = fakeButton(STEAK, true)
+  check("a stocked row keeps Blizzard's text", ns.crafting.Scan.annotate(stocked, false) == false)
+  check("nothing paints without a gain", stocked.Count.text == nil and stocked.Count.shown == false)
+  _G.C_TradeSkillUI, _G.C_Item = nil, nil
+  ns.db = nil
+end
+
+do -- tipFor without a name API falls back to the id label
+  local ns = loadCrafting()
+  ns.db = { modules = { crafting = { enabled = true, vendor = { [SPICE] = true } } } }
+  _G.C_TradeSkillUI = {
+    GetCraftableCount = function()
+      return 0
+    end,
+    GetRecipeSchematic = function()
+      return steakSchematic()
+    end,
+  }
+  _G.C_Item = {
+    GetItemCount = function(id)
+      if id == MEAT then
+        return 5
+      end
+      return 0
+    end,
+  }
+  local lines = ns.crafting.Scan.tipFor(STEAK)
+  check("an unnamed reagent still lists", lines ~= nil and lines[2] == "Buy 5x item 2222")
+  _G.C_TradeSkillUI, _G.C_Item = nil, nil
+  ns.db = nil
+end
+
+do -- snapshotVendor: gold rows are remembered, the rest are not
+  local ns = loadCrafting()
+  ns.db = { modules = { crafting = { enabled = true, vendor = {} } } }
+  _G.GetMerchantNumItems = function()
+    return 3
+  end
+  _G.GetMerchantItemID = function(index)
+    return ({ [1] = MEAT, [2] = SPICE, [3] = 4444 })[index]
+  end
+  _G.GetMerchantItemInfo = function(index)
+    if index == 1 then
+      return "Big Bear Meat", 1, 100, 20, -1, true, true, false, nil
+    end
+    if index == 2 then
+      return "Hot Spices", 1, 50, 20, -1, true, true, false, nil
+    end
+    return "Token Goods", 1, 0, 1, -1, true, true, true, 999
+  end
+  check("two gold rows are learned", ns.crafting.Scan.snapshotVendor() == 2)
+  check(
+    "the memory holds meat and spices",
+    ns.db.modules.crafting.vendor[MEAT] == true and ns.db.modules.crafting.vendor[SPICE] == true
+  )
+  check("token goods stay unknown", ns.db.modules.crafting.vendor[4444] == nil)
+  check("a second visit learns nothing new", ns.crafting.Scan.snapshotVendor() == 0)
+  _G.GetMerchantItemInfo = function()
+    return "Sold Out", 1, 50, 20, 0, true, true, false, nil
+  end
+  ns.db.modules.crafting.vendor = {}
+  check("a sold-out shelf teaches nothing", ns.crafting.Scan.snapshotVendor() == 0)
+  _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil, nil
+  ns.db = nil
+end
+
+do -- hookRecipeList: attaches once the professions list exists
+  local ns = loadCrafting()
+  ns.db = {}
+  check("no list means no hooks", ns.crafting.Scan.hookRecipeList() == false)
+  local hooked = {}
+  _G.hooksecurefunc = function(target, name, fn)
+    hooked[name] = fn
+  end
+  _G.ProfessionsRecipeListRecipeMixin = {
+    SetCraftableCount = function() end,
+    OnEnter = function() end,
+  }
+  check("the list hooks both rows and hovers", ns.crafting.Scan.hookRecipeList() == true)
+  check("both hooks land", hooked.SetCraftableCount ~= nil and hooked.OnEnter ~= nil)
+  check("a second pass costs nothing", ns.crafting.Scan.hookRecipeList() == true)
+  _G.hooksecurefunc, _G.ProfessionsRecipeListRecipeMixin = nil, nil
+  ns.db = nil
+end
+
+do -- events: vendor visits repaint, the toggle repaints
+  local ns = loadCrafting()
+  ns.db = { modules = { crafting = { enabled = true, vendor = {} } } }
+  _G.GetMerchantNumItems = function()
+    return 1
+  end
+  _G.GetMerchantItemID = function()
+    return SPICE
+  end
+  _G.GetMerchantItemInfo = function()
+    return "Hot Spices", 1, 50, 20, -1, true, true, false, nil
+  end
+  local painted = 0
+  _G.EventRegistry = {
+    TriggerEvent = function(_, name)
+      if name == "ProfessionsRecipeListMixin.Event.RefreshCraftableCount" then
+        painted = painted + 1
+      end
+    end,
+  }
+  ns.crafting.init()
+  check("enabling repaints the list", painted == 1)
+  ns.crafting.Scan.frame.scripts.OnEvent(nil, "MERCHANT_SHOW")
+  check("a new vendor row repaints the list", painted == 2 and ns.db.modules.crafting.vendor[SPICE] == true)
+  ns.crafting.Scan.frame.scripts.OnEvent(nil, "MERCHANT_SHOW")
+  check("a known row repaints nothing", painted == 2)
+  ns.crafting.Scan.setEnabled(false)
+  check("the toggle stops the watch and repaints", painted == 3)
+  check("merchants unregister while off", ns.crafting.Scan.frame.events.MERCHANT_SHOW == nil)
+  ns.crafting.Scan.setEnabled(true)
+  check("the toggle restarts the watch", painted == 4)
+  check("merchants register while on", ns.crafting.Scan.frame.events.MERCHANT_SHOW == true)
+  ns.crafting.Scan.frame.scripts.OnEvent(nil, "ADDON_LOADED", "SomeOtherAddon")
+  check("other addons never hook the list", painted == 4)
+  _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil, nil
+  _G.EventRegistry = nil
+  ns.db = nil
+end
+
+do -- settings: the toggle gathers on a Crafting page
+  local ns = loadCrafting()
+  ns.db = {}
+  local pages = {}
+  _G.Settings = {
+    RegisterVerticalLayoutCategory = function(name)
+      return {
+        name = name,
+        GetID = function()
+          return 7
+        end,
+      }
+    end,
+    RegisterAddOnCategory = function() end,
+    RegisterVerticalLayoutSubcategory = function(parent, name)
+      pages[#pages + 1] = name
+      return { name = name }
+    end,
+    RegisterAddOnSetting = function(page, tag, key, state, vartype, label, default)
+      return { tag = tag, key = key }
+    end,
+    CreateCheckbox = function()
+      return {}
+    end,
+    CreateSlider = function() end,
+    CreateSliderOptions = function() end,
+    CreateDropdown = function() end,
+    CreateControlTextContainer = function() end,
+    OpenToCategory = function() end,
+  }
+  _G.SettingsPanel = {
+    GetLayout = function()
+      return { AddInitializer = function() end }
+    end,
+  }
+  ns.crafting.init()
+  ns.settings.Init()
+  local craftingPage = false
+  for _, name in ipairs(pages) do
+    if name == "Crafting" then
+      craftingPage = true
+    end
+  end
+  check("crafting gathers on a Crafting page", craftingPage)
+  check("the vendor memory fills on first use", ns.db.modules.crafting.vendor ~= nil)
+  _G.Settings, _G.SettingsPanel = nil, nil
+  ns.db = nil
+end
+
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail > 0 and 1 or 0)

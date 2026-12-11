@@ -104,3 +104,71 @@ function inventory.Counts()
   end
   return counts
 end
+
+-- One merchant row's spendable facts, either API shape: the
+-- namespaced MerchantItemInfo table first (the only read Forever's
+-- own merchant frame uses), the bare positional returns where a
+-- client lacks the namespace. Nil when unreadable; the caller gates
+-- on the fields, never on the shape. Shared by the ammo buy engine
+-- and the crafting vendor memory (Principles #11).
+function inventory.MerchantInfo(index)
+  if type(C_MerchantFrame) == "table" and type(C_MerchantFrame.GetItemInfo) == "function" then
+    local ok, info = pcall(C_MerchantFrame.GetItemInfo, index)
+    if ok and type(info) == "table" then
+      return {
+        price = info.price,
+        stackCount = info.stackCount,
+        numAvailable = info.numAvailable,
+        isPurchasable = info.isPurchasable,
+        extendedCost = info.hasExtendedCost,
+        currencyID = info.currencyID,
+      }
+    end
+  end
+  if type(GetMerchantItemInfo) == "function" then
+    local okInfo, _, _, price, stackCount, numAvailable, isPurchasable, _, extendedCost, currencyID =
+      pcall(GetMerchantItemInfo, index)
+    if okInfo then
+      return {
+        price = price,
+        stackCount = stackCount,
+        numAvailable = numAvailable,
+        isPurchasable = isPurchasable,
+        extendedCost = extendedCost,
+        currencyID = currencyID,
+      }
+    end
+  end
+  return nil
+end
+
+-- One merchant row's gold-only spendable entry, or nil when the row
+-- is absent, sold out, unusable, or costs anything but gold. The
+-- bare form is position-sensitive (price, stack size, availability,
+-- and the extended-cost flags ride where Blizzard puts them); the
+-- namespaced form reads by field name.
+function inventory.MerchantGold(index, id)
+  local info = inventory.MerchantInfo(index)
+  if type(info) ~= "table" then
+    return nil
+  end
+  if type(info.price) ~= "number" or info.price <= 0 then
+    return nil
+  end
+  if type(info.stackCount) ~= "number" or info.stackCount <= 0 then
+    return nil
+  end
+  if info.isPurchasable ~= true then
+    return nil
+  end
+  if info.extendedCost then
+    return nil
+  end
+  if info.currencyID ~= nil then
+    return nil
+  end
+  if info.numAvailable == 0 then
+    return nil
+  end
+  return { index = index, id = id, price = info.price, stackCount = info.stackCount, numAvailable = info.numAvailable }
+end

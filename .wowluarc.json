@@ -47,6 +47,8 @@
       "C_ToyBox",
       "canaccessvalue",
       "C_TradeSkillUI",
+      "EventRegistry",
+      "ProfessionsRecipeListRecipeMixin",
       "ClearCursor",
       "DeleteMacro",
       "EditMacro",

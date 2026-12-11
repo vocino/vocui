@@ -84,76 +84,12 @@ function Scan.ownedFamily(family)
   return owned
 end
 
--- One vendor row's spendable facts, either shape: the namespaced
--- MerchantItemInfo table first, the bare positional returns where a
--- client lacks the namespace. Nil when unreadable; the caller gates
--- on the fields, never on the shape.
-local function fetchInfo(index)
-  if type(C_MerchantFrame) == "table" and type(C_MerchantFrame.GetItemInfo) == "function" then
-    local ok, info = pcall(C_MerchantFrame.GetItemInfo, index)
-    if ok and type(info) == "table" then
-      return {
-        price = info.price,
-        stackCount = info.stackCount,
-        numAvailable = info.numAvailable,
-        isPurchasable = info.isPurchasable,
-        extendedCost = info.hasExtendedCost,
-        currencyID = info.currencyID,
-      }
-    end
-  end
-  if type(GetMerchantItemInfo) == "function" then
-    local okInfo, _, _, price, stackCount, numAvailable, isPurchasable, _, extendedCost, currencyID =
-      pcall(GetMerchantItemInfo, index)
-    if okInfo then
-      return {
-        price = price,
-        stackCount = stackCount,
-        numAvailable = numAvailable,
-        isPurchasable = isPurchasable,
-        extendedCost = extendedCost,
-        currencyID = currencyID,
-      }
-    end
-  end
-  return nil
-end
-
--- One vendor's spendable stock for a single list entry, or nil when
--- the entry is absent, sold out, unusable, or costs anything but
--- gold. The bare form is position-sensitive (price, stack size,
--- availability, and the extended-cost flags ride where Blizzard
--- puts them); the namespaced form reads by field name.
-local function usableEntry(index, id)
-  local info = fetchInfo(index)
-  if type(info) ~= "table" then
-    return nil
-  end
-  if type(info.price) ~= "number" or info.price <= 0 then
-    return nil
-  end
-  if type(info.stackCount) ~= "number" or info.stackCount <= 0 then
-    return nil
-  end
-  if info.isPurchasable ~= true then
-    return nil
-  end
-  if info.extendedCost then
-    return nil
-  end
-  if info.currencyID ~= nil then
-    return nil
-  end
-  if info.numAvailable == 0 then
-    return nil
-  end
-  return { index = index, id = id, price = info.price, stackCount = info.stackCount, numAvailable = info.numAvailable }
-end
-
 -- The merchant info reader: the namespaced table form first (the
 -- only read Forever's own merchant frame uses), the bare positional
 -- form where a client lacks the namespace. True when at least one
--- form answers, so a client with either one scans.
+-- form answers, so a client with either one scans. The row reads
+-- themselves live in the core inventory service, shared with the
+-- crafting vendor memory (Principles #11).
 local function infoReadable()
   if type(C_MerchantFrame) == "table" and type(C_MerchantFrame.GetItemInfo) == "function" then
     return true
@@ -207,7 +143,7 @@ function Scan.survey()
       if not family then
         lines[#lines + 1] = index .. ": id " .. id .. " unlisted"
       else
-        local info = fetchInfo(index)
+        local info = ns.inventory.MerchantInfo(index)
         if type(info) ~= "table" then
           lines[#lines + 1] = index .. ": id " .. id .. " " .. family .. " unreadable info"
         else
@@ -255,7 +191,7 @@ function Scan.scanMerchant()
   for index = 1, num do
     local okID, id = pcall(GetMerchantItemID, index)
     if okID and type(id) == "number" and Data.WANTED[id] and stock[id] == nil then
-      local entry = usableEntry(index, id)
+      local entry = ns.inventory.MerchantGold(index, id)
       if entry then
         stock[id] = entry
       end

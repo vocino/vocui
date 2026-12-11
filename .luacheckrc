@@ -52,6 +52,8 @@ read_globals = {
   "C_SpellBook",
   "C_ToyBox",
   "C_TradeSkillUI",
+  "EventRegistry",
+  "ProfessionsRecipeListRecipeMixin",
   "C_AddOns",
   "Syndicator", -- soft guest: presence-gated at every call, verified live in game
   "C_EventUtils",
