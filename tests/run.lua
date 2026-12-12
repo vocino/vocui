@@ -2808,6 +2808,12 @@ do -- pinned panel: click pins the tooltip open, x closes it, refresh stays live
   local panel = mock.frames[#mock.frames - 1]
   check("pinned panel shows with an x close button", panel ~= nil and panel.shown == true and panel.closeButton ~= nil)
   check("close button reads x", panel.closeButton.label ~= nil and panel.closeButton.label.text == "x")
+  check(
+    "pinned panel wears native tooltip chrome",
+    panel.template == "TooltipBackdropTemplate"
+      and panel.strata == "TOOLTIP"
+      and panel.title.template == "GameTooltipHeaderText"
+  )
   local lines = ns.xp.pinLines()
   check("pinned lines carry the session readout", lines[1] ~= nil and lines[#lines] ~= nil)
   frame.scripts.OnLeave(frame)
@@ -2837,6 +2843,21 @@ do -- pinned panel: click pins the tooltip open, x closes it, refresh stays live
   check("dragging to move does not toggle the panel", ns.xp.isPinned() == false)
   frame.scripts.OnMouseUp(frame, "LeftButton")
   check("panel opens again before module off", ns.xp.isPinned() == true)
+  panel.GetPoint = function()
+    return "CENTER", nil, "CENTER", 40, 80
+  end
+  panel.scripts.OnDragStart(panel)
+  panel.scripts.OnDragStop(panel)
+  local moved = ns.xp.pinPosition()
+  check(
+    "dragging the panel moves it free of the bar",
+    moved ~= nil and moved.point == "CENTER" and moved.x == 40 and moved.y == 80
+  )
+  ns.xp.refreshPin()
+  check(
+    "refresh keeps the dragged position",
+    panel.points ~= nil and panel.points[1] == "CENTER" and panel.points[4] == 40
+  )
   ns.db.modules.xp.enabled = false
   capturePrint(function()
     ns.xp.RowChanged("enabled")

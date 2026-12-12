@@ -99,6 +99,7 @@ local frame, barText, restFill, questFill, frameTex, pip
 local pinPanel, pinTitle, pinCloseLabel
 local pinLinePool = {}
 local pinOpen = false
+local pinPos = nil -- user-dragged panel anchor, session-only like the pin itself
 local clickDragged = false
 ---@type StatusBar&GradualAnimatedStatusBarMixin
 local bar
@@ -1285,6 +1286,15 @@ function xp.isPinned()
   return pinOpen
 end
 
+-- The user-dragged panel anchor ({ point, relPoint, x, y } against
+-- UIParent), or nil while the panel still follows the bar.
+function xp.pinPosition()
+  if pinPos == nil then
+    return nil
+  end
+  return { point = pinPos.point, relPoint = pinPos.relPoint, x = pinPos.x, y = pinPos.y }
+end
+
 local function pinAdd(lines, text, token)
   if text == nil or text == "" then
     return
@@ -1382,8 +1392,12 @@ local function buildPinPanel()
     panel = CreateFrame("Frame", "VocUIXpPinFrame", UIParent)
   end
   pinPanel = panel
+  -- Native tooltip chrome: the SharedTooltipTemplate strata, the
+  -- TooltipBackdropTemplate NineSlice (which loads the default
+  -- tooltip background and border colors itself), and below the
+  -- GameTooltip font objects Blizzard's own tooltips render with.
   if type(panel.SetFrameStrata) == "function" then
-    pcall(panel.SetFrameStrata, panel, "HIGH")
+    pcall(panel.SetFrameStrata, panel, "TOOLTIP")
   end
   panel:SetSize(PIN_WIDTH, 80)
   if type(panel.SetClampedToScreen) == "function" then
@@ -1392,15 +1406,32 @@ local function buildPinPanel()
   if type(panel.EnableMouse) == "function" then
     panel:EnableMouse(true)
   end
+  if type(panel.SetMovable) == "function" then
+    panel:SetMovable(true)
+  end
+  if type(panel.RegisterForDrag) == "function" then
+    panel:RegisterForDrag("LeftButton")
+  end
+  panel:SetScript("OnDragStart", function()
+    panel:StartMoving()
+  end)
+  panel:SetScript("OnDragStop", function()
+    panel:StopMovingOrSizing()
+    local point, _, relPoint, x, y = panel:GetPoint(1)
+    if point ~= nil then
+      pinPos = { point = point, relPoint = relPoint or point, x = x or 0, y = y or 0 }
+    end
+  end)
   panel:Hide()
-  pinTitle = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  pinTitle = panel:CreateFontString(nil, "OVERLAY", "GameTooltipHeaderText")
   pinTitle:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, -10)
   pinTitle:SetText("Experience")
+  panel.title = pinTitle
   setLineColor(pinTitle, "gold")
   local close = CreateFrame("Button", nil, panel)
   close:SetSize(20, 20)
   close:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -4, -4)
-  pinCloseLabel = close:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  pinCloseLabel = close:CreateFontString(nil, "OVERLAY", "GameTooltipHeaderText")
   pinCloseLabel:SetPoint("CENTER", close, "CENTER", 0, 0)
   pinCloseLabel:SetText("x")
   close.label = pinCloseLabel
@@ -1445,7 +1476,7 @@ function xp.refreshPin()
   for i, line in ipairs(lines) do
     local fs = pinLinePool[i]
     if fs == nil then
-      fs = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+      fs = panel:CreateFontString(nil, "OVERLAY", "GameTooltipText")
       pinLinePool[i] = fs
     end
     fs:ClearAllPoints()
@@ -1462,7 +1493,12 @@ function xp.refreshPin()
   end
   panel:SetSize(PIN_WIDTH, 28 + (#lines + 1) * PIN_LINE_HEIGHT)
   panel:ClearAllPoints()
-  panel:SetPoint("BOTTOM", frame, "TOP", 0, 6)
+  if pinPos ~= nil then
+    -- Dragged free of the bar: refresh repaints text, never position.
+    panel:SetPoint(pinPos.point, UIParent, pinPos.relPoint, pinPos.x, pinPos.y)
+  else
+    panel:SetPoint("BOTTOM", frame, "TOP", 0, 6)
+  end
   panel:Show()
   return true
 end

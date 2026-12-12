@@ -32,8 +32,8 @@ function mock.install()
     end
     return region
   end
-  _G.CreateFrame = function()
-    local frame = { events = {}, scripts = {}, shown = true }
+  _G.CreateFrame = function(kind, name, parent, template)
+    local frame = { events = {}, scripts = {}, shown = true, kind = kind, name = name, template = template }
     function frame:RegisterEvent(event)
       self.events[event] = true
     end
@@ -99,8 +99,12 @@ function mock.install()
       function tex:SetTexCoord() end
       return tex
     end
-    function frame:CreateFontString()
+    function frame:SetFrameStrata(strata)
+      self.strata = strata
+    end
+    function frame:CreateFontString(_, _, fontObject)
       local fs = makeRegion()
+      fs.template = fontObject
       function fs:SetText(text)
         self.text = text
       end
