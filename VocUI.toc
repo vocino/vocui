@@ -28,6 +28,9 @@ modules/ammo/Ammo.lua
 modules/ammo/Button.lua
 modules/ammo/Data.lua
 modules/ammo/Scan.lua
+modules/conceal/Conceal.lua
+modules/conceal/Logic.lua
+modules/conceal/Scan.lua
 modules/consumables/Consumables.lua
 modules/consumables/Data.lua
 modules/consumables/Build.lua

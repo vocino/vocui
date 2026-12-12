@@ -4405,5 +4405,382 @@ do -- settings: the toggle gathers on a Crafting page
   ns.db = nil
 end
 
+-- conceal: pure decision core, defaults, descriptor, frame apply
+local CONCEAL_FILES = {
+  "modules/conceal/Conceal.lua",
+  "modules/conceal/Logic.lua",
+  "modules/conceal/Scan.lua",
+}
+local function loadConceal()
+  local ns = loadCore()
+  for _, file in ipairs(CONCEAL_FILES) do
+    assert(loadfile(file))("VocUI", ns)
+  end
+  return ns
+end
+
+do -- conceal Logic.decide matrix
+  local ns = loadConceal()
+  local Logic = ns.conceal.Logic
+  local function opts(over)
+    local o = { enabled = true, opacity = 40, fadeIn = 0.5, fadeOut = 0.5, actionTargetMode = false }
+    for _, def in ipairs(Logic.ELEMENTS) do
+      o[def.key] = true
+      if def.hcKey then
+        o[def.hcKey] = false
+      end
+    end
+    for k, v in pairs(over or {}) do
+      o[k] = v
+    end
+    return o
+  end
+  local function ctx(over)
+    local c = { combat = false, target = false, hover = false, flyout = false, editMode = false }
+    for k, v in pairs(over or {}) do
+      c[k] = v
+    end
+    return c
+  end
+  local player = Logic.element("player")
+  local bar1 = Logic.element("bar1")
+  local castbar = Logic.element("castbar")
+  local minimap = Logic.element("minimap")
+  local function mode(def, o, c)
+    return Logic.decide(def, o, c)
+  end
+  local d = mode(player, opts(), ctx())
+  check("conceal fades out of combat with no target", d.mode == "faded" and d.alpha == 0.4)
+  d = mode(player, opts(), ctx({ combat = true }))
+  check("conceal shows in combat", d.mode == "shown" and d.alpha == 1)
+  d = mode(player, opts(), ctx({ target = true }))
+  check("conceal shows with a target", d.mode == "shown")
+  d = mode(player, opts({ actionTargetMode = true }), ctx({ target = true }))
+  check("conceal action target mode ignores a lone target", d.mode == "faded")
+  d = mode(player, opts({ actionTargetMode = true }), ctx({ target = true, combat = true }))
+  check("conceal action target mode still shows in combat", d.mode == "shown")
+  d = mode(player, opts(), ctx({ hover = true }))
+  check("conceal hover shows out of combat", d.mode == "shown")
+  d = mode(player, opts({ elPlayerHC = true }), ctx({ combat = true }))
+  check("conceal hide in combat stays faded in combat", d.mode == "faded")
+  d = mode(player, opts({ elPlayerHC = true }), ctx({ combat = true, hover = true }))
+  check("conceal hover beats hide in combat", d.mode == "shown")
+  d = mode(player, opts({ elPlayerHC = true }), ctx({ combat = true, target = true }))
+  check("conceal hide in combat stays faded even with a target", d.mode == "faded")
+  d = mode(player, opts({ enabled = false }), ctx())
+  check("conceal master off never fades", d.mode == "shown" and d.alpha == 1)
+  d = mode(player, opts({ elPlayer = false }), ctx())
+  check("conceal element off never fades", d.mode == "shown" and d.alpha == 1)
+  d = mode(player, opts(), ctx({ editMode = true }))
+  check("conceal edit mode always shows", d.mode == "shown")
+  d = mode(bar1, opts(), ctx({ flyout = true }))
+  check("conceal flyout keeps action bars shown", d.mode == "shown")
+  d = mode(player, opts(), ctx({ flyout = true }))
+  check("conceal flyout does not show other elements", d.mode == "faded")
+  d = mode(bar1, opts({ elBar1HC = true }), ctx({ flyout = true, combat = true }))
+  check("conceal flyout beats hide in combat for bars", d.mode == "shown")
+  d = mode(castbar, opts(), ctx({ hover = true, combat = true, target = true }))
+  check("conceal cast bar is off whenever enabled", d.mode == "off")
+  d = mode(castbar, opts({ elCastBar = false }), ctx())
+  check("conceal cast bar shows when its element is off", d.mode == "shown")
+  d = mode(castbar, opts({ enabled = false }), ctx())
+  check("conceal cast bar shows when master is off", d.mode == "shown")
+  d = mode(minimap, opts({ opacity = 0 }), ctx())
+  check("conceal minimap at 0 percent hides outright", d.mode == "hidden")
+  d = mode(minimap, opts({ opacity = 0 }), ctx({ hover = true }))
+  check("conceal minimap hover cannot resurrect hidden at 0 percent", d.mode == "hidden")
+  d = mode(minimap, opts({ opacity = 0 }), ctx({ combat = true }))
+  check("conceal minimap combat shows at 0 percent", d.mode == "shown")
+  d = mode(minimap, opts({ opacity = 0 }), ctx({ target = true }))
+  check("conceal minimap target shows at 0 percent", d.mode == "shown")
+  d = mode(minimap, opts({ opacity = 35 }), ctx({ hover = true }))
+  check("conceal minimap hover shows at 35 percent", d.mode == "shown")
+  d = mode(minimap, opts({ opacity = 25 }), ctx())
+  check("conceal minimap fades above 0 percent", d.mode == "faded" and d.alpha == 0.25)
+  d = mode(player, opts({ opacity = 100 }), ctx())
+  check("conceal 100 percent opacity fades to full", d.mode == "faded" and d.alpha == 1)
+  check("conceal Logic.element finds bar 8 frame", Logic.element("bar8").globalName == "MultiBar7")
+  check("conceal Logic.element misses unknown id", Logic.element("nope") == nil)
+end
+
+do -- conceal Logic.stepAlpha and clamps
+  local ns = loadConceal()
+  local Logic = ns.conceal.Logic
+  check("conceal stepAlpha halfway in", Logic.stepAlpha(0, 1, 0.25, 0.5) == 0.5)
+  check("conceal stepAlpha halfway out", Logic.stepAlpha(1, 0.4, 0.3, 0.6) == 0.7)
+  check("conceal stepAlpha 2s fade to 0.35 is midway at 1s", Logic.stepAlpha(1, 0.35, 1, 2) == 0.675)
+  check("conceal stepAlpha clamps overshoot", Logic.stepAlpha(0.9, 1, 5, 0.5) == 1)
+  check("conceal stepAlpha zero duration is instant", Logic.stepAlpha(0.2, 0.8, 0.01, 0) == 0.8)
+  check("conceal stepAlpha zero dt holds", Logic.stepAlpha(0.2, 0.8, 0, 1) == 0.2)
+  check("conceal stepAlpha missing alpha snaps to target start", Logic.stepAlpha(nil, 0.8, 0, 1) == 0.8)
+  check(
+    "conceal clampOpacity bounds",
+    Logic.clampOpacity(-5) == 0 and Logic.clampOpacity(150) == 100 and Logic.clampOpacity(42) == 42
+  )
+  check("conceal clampOpacity non-number is 0", Logic.clampOpacity("x") == 0)
+  check(
+    "conceal clampFade bounds",
+    Logic.clampFade(-1) == 0 and Logic.clampFade(9) == 2 and Logic.clampFade(0.25) == 0.25
+  )
+end
+
+do -- conceal defaults fill and validation repair
+  local ns = loadConceal()
+  ns.db = {}
+  local o = ns.conceal.opts()
+  check("conceal defaults land under modules.conceal", ns.db.modules.conceal == o)
+  check("conceal default opacity is 35", o.opacity == 35)
+  check("conceal elements default on except cast bar", o.elPlayer == true and o.elBar8 == true and o.elCastBar == false)
+  check("conceal hide in combat defaults off", o.elPlayerHC == false and o.elBar1HC == false)
+  check("conceal cast bar has no hide in combat key", o.elCastBarHC == nil)
+  o.opacity = 150
+  o.fadeIn = -1
+  o.fadeOut = 99
+  local repaired = ns.conceal.opts()
+  check(
+    "conceal opts clamp out of range sliders",
+    repaired.opacity == 100 and repaired.fadeIn == 0 and repaired.fadeOut == 2
+  )
+  ns.db.modules.conceal.opacity = "loud"
+  check("conceal wrong typed slider resets to default", ns.conceal.opts().opacity == 35)
+  local desc = ns.conceal.descriptor
+  check(
+    "conceal descriptor fields",
+    desc.name == "conceal" and desc.title == "Conceal" and desc.section == "Conceal" and desc.default == true
+  )
+  check("conceal descriptor job names the fade", desc.job:find("target", 1, true) ~= nil)
+  local rows = ns.conceal.rows()
+  local keys, headers = {}, 0
+  for _, row in ipairs(rows) do
+    if row.kind == "header" then
+      headers = headers + 1
+    elseif row.key then
+      keys[row.key] = true
+    end
+  end
+  check("conceal rows carry group headers", headers == 5)
+  check("conceal rows carry sliders and mode", keys.opacity and keys.fadeIn and keys.fadeOut and keys.actionTargetMode)
+  check(
+    "conceal rows carry every element and hide in combat",
+    keys.elPlayer and keys.elPlayerHC and keys.elBar8HC and keys.elCastBar and keys.elMinimapHC and not keys.elCastBarHC
+  )
+  ns.db = nil
+end
+
+do -- conceal frame apply with fake Blizzard frames
+  local ns = loadConceal()
+  ns.db = {}
+  local function fakeFrame()
+    local f = { alpha = 1, shown = true, scripts = {} }
+    function f:SetAlpha(a)
+      self.alpha = a
+    end
+    function f:GetAlpha()
+      return self.alpha
+    end
+    function f:Show()
+      self.shown = true
+    end
+    function f:Hide()
+      self.shown = false
+    end
+    function f:IsShown()
+      return self.shown
+    end
+    function f:HookScript(script, fn)
+      self.scripts[script] = fn
+    end
+    return f
+  end
+  _G.PlayerFrame = fakeFrame()
+  _G.MinimapCluster = fakeFrame()
+  _G.PlayerCastingBarFrame = fakeFrame()
+  _G.MainActionBar = fakeFrame()
+  _G.SpellFlyout = fakeFrame()
+  _G.SpellFlyout.shown = false
+  local inCombatNow, targetNow = false, false
+  _G.InCombatLockdown = function()
+    return inCombatNow
+  end
+  _G.UnitAffectingCombat = function()
+    return false
+  end
+  _G.UnitExists = function(unit)
+    return unit == "target" and targetNow
+  end
+  local o = ns.conceal.opts()
+  o.fadeIn, o.fadeOut = 0, 0
+  o.opacity = 35
+  o.elCastBar = true
+  ns.conceal.init()
+  check("conceal fades the player frame out of combat", _G.PlayerFrame.alpha == 0.35)
+  check("conceal fades the main bar out of combat", _G.MainActionBar.alpha == 0.35)
+  check("conceal turns the cast bar off", _G.PlayerCastingBarFrame.shown == false)
+  check("conceal registers combat events", ns.conceal.Scan.frame.events.PLAYER_REGEN_DISABLED == true)
+  o.opacity = 0
+  ns.conceal.Scan.applyOptions()
+  check("conceal hides the minimap outright at 0", _G.MinimapCluster.shown == false)
+  _G.MinimapCluster.scripts.OnEnter(_G.MinimapCluster)
+  check("conceal minimap hover cannot resurrect it hidden at 0", _G.MinimapCluster.shown == false)
+  _G.MinimapCluster.scripts.OnLeave(_G.MinimapCluster)
+  check("conceal minimap stays hidden at 0 after hover leave", _G.MinimapCluster.shown == false)
+  o.opacity = 35
+  ns.conceal.Scan.applyOptions()
+  check("conceal minimap fades above 0", _G.MinimapCluster.shown == true and _G.MinimapCluster.alpha == 0.35)
+  _G.MinimapCluster.scripts.OnEnter(_G.MinimapCluster)
+  check("conceal minimap hover shows it faded above 0", _G.MinimapCluster.alpha == 1)
+  _G.MinimapCluster.scripts.OnLeave(_G.MinimapCluster)
+  check("conceal minimap hover leave fades it again above 0", _G.MinimapCluster.alpha == 0.35)
+  o.opacity = 40
+  inCombatNow = true
+  ns.conceal.Scan.applyAll()
+  check("conceal combat restores full opacity", _G.PlayerFrame.alpha == 1 and _G.MinimapCluster.shown == true)
+  o.elPlayerHC = true
+  ns.conceal.Scan.applyAll()
+  check("conceal hide in combat keeps the player faded", _G.PlayerFrame.alpha == 0.4)
+  check("conceal hide in combat leaves other elements shown", _G.MainActionBar.alpha == 1)
+  inCombatNow = false
+  _G.SpellFlyout.shown = true
+  ns.conceal.Scan.applyAll()
+  check("conceal flyout keeps bars shown out of combat", _G.MainActionBar.alpha == 1)
+  check("conceal flyout does not show the player frame", _G.PlayerFrame.alpha == 0.4)
+  _G.SpellFlyout.shown = false
+  targetNow = true
+  ns.conceal.Scan.applyAll()
+  check("conceal a target brings frames back", _G.PlayerFrame.alpha == 1)
+  targetNow = false
+  o.elCastBar = false
+  ns.conceal.RowChanged("opacity")
+  check("conceal cast bar returns when its element turns off", _G.PlayerCastingBarFrame.shown == true)
+  o.elCastBar = true
+  ns.conceal.RowChanged("opacity")
+  o.enabled = false
+  ns.conceal.RowChanged("enabled")
+  check(
+    "conceal master off restores everything",
+    _G.PlayerFrame.alpha == 1 and _G.MinimapCluster.shown == true and _G.PlayerCastingBarFrame.shown == true
+  )
+  check("conceal master off unregisters events", ns.conceal.Scan.frame.events.PLAYER_REGEN_DISABLED == nil)
+  o.enabled = true
+  ns.conceal.Scan.applyAll()
+  check("conceal applyAll is inert while disabled", _G.PlayerFrame.alpha == 1)
+  _G.PlayerFrame, _G.MinimapCluster, _G.PlayerCastingBarFrame, _G.MainActionBar, _G.SpellFlyout =
+    nil, nil, nil, nil, nil
+  _G.InCombatLockdown, _G.UnitAffectingCombat, _G.UnitExists = nil, nil, nil
+  ns.db = nil
+end
+
+do -- conceal animated fade driver
+  local ns = loadConceal()
+  ns.db = {}
+  local f = { alpha = 1, shown = true, scripts = {} }
+  function f:SetAlpha(a)
+    self.alpha = a
+  end
+  function f:GetAlpha()
+    return self.alpha
+  end
+  function f:Show()
+    self.shown = true
+  end
+  function f:Hide()
+    self.shown = false
+  end
+  function f:IsShown()
+    return self.shown
+  end
+  function f:HookScript(script, fn)
+    self.scripts[script] = fn
+  end
+  _G.PlayerFrame = f
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.UnitExists = function()
+    return false
+  end
+  local o = ns.conceal.opts()
+  o.opacity = 0
+  o.fadeIn, o.fadeOut = 1, 1
+  ns.conceal.init()
+  local driver = ns.conceal.Scan.frame.scripts.OnUpdate
+  check("conceal fade out installs the driver", driver ~= nil)
+  driver(nil, 0.5)
+  check("conceal fade out is halfway at half time", f.alpha == 0.5)
+  driver(nil, 0.5)
+  check("conceal fade out lands on target", f.alpha == 0)
+  check("conceal driver removes itself when done", ns.conceal.Scan.frame.scripts.OnUpdate == nil)
+  _G.PlayerFrame = nil
+  _G.InCombatLockdown, _G.UnitExists = nil, nil
+  ns.db = nil
+end
+
+do -- conceal settings page builds its rows on a Conceal page
+  local ns = loadConceal()
+  ns.db = {}
+  local pages, registered = {}, {}
+  _G.Settings = {
+    RegisterVerticalLayoutCategory = function(name)
+      return {
+        name = name,
+        GetID = function()
+          return 7
+        end,
+      }
+    end,
+    RegisterAddOnCategory = function() end,
+    RegisterVerticalLayoutSubcategory = function(parent, name)
+      pages[#pages + 1] = name
+      return { name = name }
+    end,
+    RegisterAddOnSetting = function(page, tag, key, state, vartype, label, default)
+      registered[key] = true
+      return { tag = tag, key = key }
+    end,
+    CreateCheckbox = function()
+      return {}
+    end,
+    CreateSlider = function()
+      return {}
+    end,
+    CreateSliderOptions = function()
+      return {}
+    end,
+    CreateDropdown = function()
+      return {}
+    end,
+    CreateControlTextContainer = function() end,
+    OpenToCategory = function() end,
+  }
+  _G.SettingsPanel = {
+    GetLayout = function()
+      return { AddInitializer = function() end }
+    end,
+  }
+  _G.CreateSettingsListSectionHeaderInitializer = function()
+    return {}
+  end
+  ns.conceal.init()
+  ns.settings.Init()
+  local concealPage = false
+  for _, name in ipairs(pages) do
+    if name == "Conceal" then
+      concealPage = true
+    end
+  end
+  check("conceal gathers on a Conceal page", concealPage)
+  check(
+    "conceal page registers element rows",
+    registered.elPlayer
+      and registered.elPlayerHC
+      and registered.elBar1
+      and registered.opacity
+      and registered.actionTargetMode
+  )
+  check("conceal page registers no cast bar hide in combat", not registered.elCastBarHC)
+  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
+  ns.db = nil
+end
+
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail > 0 and 1 or 0)

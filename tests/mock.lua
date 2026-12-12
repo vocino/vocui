@@ -43,6 +43,15 @@ function mock.install()
     function frame:SetScript(script, fn)
       self.scripts[script] = fn
     end
+    function frame:HookScript(script, fn)
+      self.scripts[script] = fn
+    end
+    function frame:SetAlpha(alpha)
+      self.alpha = alpha
+    end
+    function frame:GetAlpha()
+      return self.alpha or 1
+    end
     function frame:SetText(text)
       self.text = text
     end

@@ -105,6 +105,7 @@
       "UIFrameFadeIn",
       "UIFrameFadeOut",
       "UnitAffectingCombat",
+      "UnitExists",
       "UnitClass",
       "UnitFactionGroup",
       "UnitGUID",

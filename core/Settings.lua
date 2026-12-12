@@ -304,14 +304,28 @@ local function buildModuleToggle(page, mod)
   end
   local label = toggleLabel(mod)
   ns.settings.AddNote(page, mod.job or label)
-  return ns.settings.BuildPage(page, "VocUI_" .. tostring(mod.name) .. "_", state, mod.defaults, {
+  local rows = {
     {
       key = "enabled",
       kind = "checkbox",
       label = label,
       tooltip = "Turn " .. label .. " off; everything stays, the module just stops",
     },
-  }, function()
+  }
+  -- A descriptor may declare rows() beneath the master toggle for
+  -- the rare module whose job is per-element choice (Conceal): the
+  -- core still builds every row through BuildPage, and the enabled
+  -- row built first gates the rest. A broken rows() builds the
+  -- toggle alone, never a broken page.
+  if type(mod.rows) == "function" then
+    local ok, extra = pcall(mod.rows)
+    if ok and type(extra) == "table" then
+      for _, row in ipairs(extra) do
+        rows[#rows + 1] = row
+      end
+    end
+  end
+  return ns.settings.BuildPage(page, "VocUI_" .. tostring(mod.name) .. "_", state, mod.defaults, rows, function()
     return state.enabled
   end, function(key)
     if type(mod.RowChanged) == "function" then

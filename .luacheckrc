@@ -123,6 +123,7 @@ read_globals = {
   "UIFrameFadeIn",
   "UIFrameFadeOut",
   "UnitAffectingCombat",
+  "UnitExists", -- conceal target check (names the target unit)
   "UnitClass",
   "UnitFactionGroup",
   "UnitGUID",
