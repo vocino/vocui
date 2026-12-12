@@ -95,21 +95,43 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # One embed under the name VocUI. A Discord failure warns and
-      # the release still completes; an empty secret skips with a
-      # warning. Nothing posts on untagged pushes: this workflow only
-      # runs on version tags.
-      - name: Post changelog to Discord
-        if: steps.changelog.outputs.has-notes == 'true'
+      # Same Discord changelog post as VocVendor and VocXP: plain
+      # content under the name VocUI, New/Fixed from feat/fix commits
+      # since the previous tag. The webhook secret carries the forum
+      # thread as ?thread_id=..., so the post lands in VocUI's thread.
+      # An empty secret skips; a Discord failure never fails the
+      # release (continue-on-error).
+      - name: post changelog to discord
+        if: ${{ github.ref_type == 'tag' }}
+        continue-on-error: true
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_CHANGELOG_WEBHOOK }}
+          VERSION: ${{ github.ref_name }}
         run: |
-          URL="${{ secrets.DISCORD_CHANGELOG_WEBHOOK }}"
-          if [ -z "${URL}" ]; then
-            echo "::warning::DISCORD_CHANGELOG_WEBHOOK is empty; skipping the changelog post."
-            exit 0
-          fi
-          TITLE="VocUI ${GITHUB_REF_NAME}"
-          LINK="https://github.com/${{ github.repository }}/releases/tag/${GITHUB_REF_NAME}"
-          PAYLOAD="$(jq -n --arg u 'VocUI' --arg t "${TITLE}" --arg l "${LINK}" --arg d "$(cat /tmp/release-desc.txt)" \
-            '{username: $u, embeds: [{title: $t, url: $l, description: $d, color: 16765184}]}')" # 16765184 = 0xFFD100 gold
-          curl -fsSL -m 30 -X POST -H 'Content-Type: application/json' -d "${PAYLOAD}" "${URL}" \
-            || echo "::warning::Discord changelog post failed; the release itself is unaffected."
+          set -euo pipefail
+          if [ -z "$WEBHOOK" ]; then echo "DISCORD_CHANGELOG_WEBHOOK is not set; skipping"; exit 0; fi
+          prev=$(git describe --tags --abbrev=0 "${VERSION}^" 2>/dev/null || true)
+          if [ -n "$prev" ]; then range="${prev}..${VERSION}"; else range="$VERSION"; fi
+          new_items=(); fix_items=()
+          re='^(feat|fix)(\(([^)]+)\))?!?:[[:space:]]*(.+)$'
+          while IFS= read -r subject; do
+            if [[ "$subject" =~ $re ]]; then
+              kind="${BASH_REMATCH[1]}"; scope="${BASH_REMATCH[3]}"; text="${BASH_REMATCH[4]}"
+              text="${text%.}"; text="${text:0:140}"; text="${text^}"
+              if [ -n "$scope" ]; then scope="${scope^}"; text="**${scope}:** ${text}"; fi
+              if [ "$kind" = feat ]; then new_items+=("- $text"); else fix_items+=("- $text"); fi
+            fi
+          done < <(git log "$range" --pretty=tformat:%s --reverse)
+          total=$(( ${#new_items[@]} + ${#fix_items[@]} ))
+          if [ "$total" -eq 0 ]; then echo "no player-facing changes in $VERSION; skipping discord post"; exit 0; fi
+          shown_new=(); shown_fix=(); budget=12
+          for i in ${new_items[@]+"${new_items[@]}"}; do if [ "$budget" -gt 0 ]; then shown_new+=("$i"); budget=$((budget-1)); else break; fi; done
+          for i in ${fix_items[@]+"${fix_items[@]}"}; do if [ "$budget" -gt 0 ]; then shown_fix+=("$i"); budget=$((budget-1)); else break; fi; done
+          hidden=$(( total - ( ${#shown_new[@]} + ${#shown_fix[@]} ) ))
+          msg="**VocUI ${VERSION}**"
+          if [ "${#shown_new[@]}" -gt 0 ]; then msg+=$'\n\nNew'; for i in "${shown_new[@]}"; do msg+=$'\n'"$i"; done; fi
+          if [ "${#shown_fix[@]}" -gt 0 ]; then msg+=$'\n\nFixed'; for i in "${shown_fix[@]}"; do msg+=$'\n'"$i"; done; fi
+          if [ "$hidden" -gt 0 ]; then msg+=$'\n\n'"**+${hidden} more in the full release**"; fi
+          msg+=$'\n\n'"CurseForge: <https://www.curseforge.com/wow/addons/vocui>"
+          payload=$(jq -n --arg content "$msg" --arg username "VocUI" '{content: $content, username: $username}')
+          curl -sS -X POST -H "Content-Type: application/json" -d "$payload" "${WEBHOOK}&wait=true" | jq -r '"posted changelog to discord (message " + .id + ")"'
