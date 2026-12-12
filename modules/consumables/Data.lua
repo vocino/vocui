@@ -373,6 +373,50 @@ Data.drink = {
   { id = 252031 }, -- crispSpringWater
 }
 
+-- Protection scrolls in family order: Stamina first, then
+-- Protection, Strength, Agility, Intellect, Spirit. Strongest rank
+-- first within each family; ranks read from Forever client data
+-- (SenseOS game-file reads, ForeverDB sightings). IDs only; names
+-- resolve live so tooltips and macros follow the client locale.
+Data.scrolls = {
+  {
+    { id = 10307 }, -- staminaIv
+    { id = 4422 }, -- staminaIii
+    { id = 1711 }, -- staminaIi
+    { id = 1180 }, -- stamina
+  },
+  {
+    { id = 10305 }, -- protectionIv
+    { id = 4421 }, -- protectionIii
+    { id = 1478 }, -- protectionIi
+    { id = 3013 }, -- protection
+  },
+  {
+    { id = 10310 }, -- strengthIv
+    { id = 4426 }, -- strengthIii
+    { id = 2289 }, -- strengthIi
+    { id = 954 }, -- strength
+  },
+  {
+    { id = 10309 }, -- agilityIv
+    { id = 4425 }, -- agilityIii
+    { id = 1477 }, -- agilityIi
+    { id = 3012 }, -- agility
+  },
+  {
+    { id = 10308 }, -- intellectIv
+    { id = 4419 }, -- intellectIii
+    { id = 2290 }, -- intellectIi
+    { id = 955 }, -- intellect
+  },
+  {
+    { id = 10306 }, -- spiritIv
+    { id = 4424 }, -- spiritIii
+    { id = 1712 }, -- spiritIi
+    { id = 1181 }, -- spirit
+  },
+}
+
 Data.bandages = {
   { id = 232433, tags = { aid = 300 } }, -- denseRuneclothBandage
   { id = 14530, tags = { aid = 225 } }, -- heavyRuneclothBandage

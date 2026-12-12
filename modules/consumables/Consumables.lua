@@ -4,14 +4,14 @@ ns.consumables = consumables
 
 -- Consumables: character-specific macros that always use the best
 -- available item or spell in the player's bags. The player presses
--- the key; the module keeps the macro text. Five macros: AutoPotion,
--- AutoManaPotion, AutoFood, AutoDrink, AutoBandage. The master toggle
--- lives on the Action Bars section page; everything else is baked in:
--- Well Fed first for food, every known heal in the potion order,
--- rejuvenation counted.
+-- the key; the module keeps the macro text. Six macros: AutoPotion,
+-- AutoManaPotion, AutoFood, AutoDrink, AutoBandage, AutoScroll. The
+-- master toggle lives on the Action Bars section page; everything
+-- else is baked in: Well Fed first for food, every known heal in the
+-- potion order, rejuvenation counted, Stamina first for scrolls.
 
 consumables.SECTION = "modules.consumables"
-consumables.MACROS = { "AutoPotion", "AutoManaPotion", "AutoFood", "AutoDrink", "AutoBandage" }
+consumables.MACROS = { "AutoPotion", "AutoManaPotion", "AutoFood", "AutoDrink", "AutoBandage", "AutoScroll" }
 
 -- The toggle is the whole interface. Behavior below mirrors the
 -- replaced addon's shelf state, with Well Fed prioritized: buff food
@@ -45,7 +45,7 @@ consumables.descriptor = {
   name = "consumables",
   title = "Consumables",
   toggle = "Auto Consumables",
-  job = "Best-item macros for potions, mana, food, drink, and bandages",
+  job = "Best-item macros for potions, mana, food, drink, bandages, and scrolls",
   default = true,
   section = "Action Bars",
   opts = function()

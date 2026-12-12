@@ -193,6 +193,13 @@ function Build.drink(ctx)
   end)[1]
 end
 
+-- Scrolls: one best, Stamina first. The first usable rank of the
+-- first usable family wins; otherwise nil. No toggle: the order is
+-- the product, not an option.
+function Build.scrolls(ctx)
+  return orderedUsables(Data.scrolls, ctx, nil)[1]
+end
+
 -- Bandages: first usable per tier with Darkspear Islands and
 -- battleground inserts ahead of the list.
 function Build.bandages(ctx)
@@ -328,6 +335,13 @@ function Build.macroText(kind, ctx)
     end
     return "#showtooltip\n/use [@player] item:" .. tostring(item.id)
   end
+  if kind == "scroll" then
+    local item = Build.scrolls(ctx)
+    if item == nil then
+      return "#showtooltip\n"
+    end
+    return "#showtooltip\n/use [@player] item:" .. tostring(item.id)
+  end
   if kind == "bandage" then
     local spellId = (ctx.rapidRegenKnown and Data.rapidRegen) or nil
     local spell = nil
@@ -401,6 +415,8 @@ function Build.describe(kind, ctx)
     item = Build.food(ctx)
   elseif kind == "drink" then
     item = Build.drink(ctx)
+  elseif kind == "scroll" then
+    item = Build.scrolls(ctx)
   elseif kind == "bandage" then
     local items = Build.bandages(ctx)
     item = items[1]

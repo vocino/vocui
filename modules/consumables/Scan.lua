@@ -6,7 +6,7 @@ local Scan = {}
 consumables.Scan = Scan
 
 -- The refresh engine: counts bags, resolves usability, rebuilds the
--- five macros, writes only what changed. Bag changes debounce to one
+-- six macros, writes only what changed. Bag changes debounce to one
 -- rebuild per frame; combat defers everything to PLAYER_REGEN_ENABLED.
 
 local frame = nil
@@ -181,6 +181,7 @@ local function allItemIds()
   add(Data.mana)
   add(Data.food)
   add(Data.drink)
+  add(Data.scrolls)
   add(Data.bandages)
   for _, id in ipairs(Data.healthstones) do
     if not seen[id] then
@@ -424,10 +425,16 @@ function Scan.refresh()
   end
   deferred = false
   local ctx = Scan.context()
-  local kinds =
-    { potion = "AutoPotion", mana = "AutoManaPotion", food = "AutoFood", drink = "AutoDrink", bandage = "AutoBandage" }
-  local icons = { potion = 134400, mana = 134400, food = 134400, drink = 134400, bandage = 134400 }
-  for _, kind in ipairs({ "potion", "mana", "food", "drink", "bandage" }) do
+  local kinds = {
+    potion = "AutoPotion",
+    mana = "AutoManaPotion",
+    food = "AutoFood",
+    drink = "AutoDrink",
+    bandage = "AutoBandage",
+    scroll = "AutoScroll",
+  }
+  local icons = { potion = 134400, mana = 134400, food = 134400, drink = 134400, bandage = 134400, scroll = 134400 }
+  for _, kind in ipairs({ "potion", "mana", "food", "drink", "bandage", "scroll" }) do
     local text = Build.macroText(kind, ctx)
     writeMacro(kinds[kind], text, icons[kind])
   end

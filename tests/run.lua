@@ -1443,6 +1443,30 @@ end
 
 do
   local ns = loadConsumables()
+  local Data = ns.consumables.Data
+  check("scrolls lead with stamina", Data.scrolls[1][1].id == 10307)
+  local Build = ns.consumables.Build
+  local mixed = stubCtx(ns, { counts = { [1180] = 1, [954] = 1 } })
+  check("stamina outranks strength", (Build.scrolls(mixed) or {}).id == 1180)
+  local ranks = stubCtx(ns, { counts = { [4422] = 1, [1180] = 1 } })
+  check("strongest rank wins the family", (Build.scrolls(ranks) or {}).id == 4422)
+  local low = stubCtx(ns, {
+    counts = { [10307] = 1 },
+    minLevel = { [10307] = 50 },
+    playerLevel = 40,
+    levelKnown = true,
+  })
+  check("scroll level gates", Build.scrolls(low) == nil)
+  local none = stubCtx(ns, { counts = {} })
+  check("no scroll stays empty", Build.scrolls(none) == nil)
+  local text = Build.macroText("scroll", mixed)
+  check("scroll macro uses at player", text == "#showtooltip\n/use [@player] item:1180")
+  check("empty scroll stays bare", Build.macroText("scroll", none) == "#showtooltip\n")
+  check("scroll stays quiet with nothing", #Build.describe("scroll", none) == 0)
+end
+
+do
+  local ns = loadConsumables()
   local Build = ns.consumables.Build
   local ctx = stubCtx(ns, {
     counts = { [13446] = 2 },
@@ -1595,7 +1619,11 @@ do
   Scan.init()
   check("init builds the scanner", Scan.frame ~= nil)
   check("refresh writes new macros", Scan.refresh() == true and type(edited["AutoPotion"]) == "string")
-  check("new macros are character-specific", perChar["AutoPotion"] == true and perChar["AutoFood"] == true)
+  check(
+    "new macros are character-specific",
+    perChar["AutoPotion"] == true and perChar["AutoFood"] == true and perChar["AutoScroll"] == true
+  )
+  check("scroll macro joins the refresh", edited["AutoScroll"] == "#showtooltip\n")
   local firstWrite = edited["AutoFood"]
   Scan.refresh()
   check("unchanged macros are not rewritten", edited["AutoFood"] == firstWrite)
