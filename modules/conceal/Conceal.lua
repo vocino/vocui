@@ -20,16 +20,19 @@ conceal.SECTION = "modules.conceal"
 -- the special rules: actionbar elements stay up while a spell
 -- flyout is open, castbar ignores the fade rules entirely (its
 -- checkbox turns the player cast bar off), and minimap hides
--- outright at 0% because parts of it ignore opacity (a hidden
+-- at 0% (after fading to 0) because parts of it ignore opacity (a hidden
 -- minimap gets no hover, so only combat or a target revives it).
 -- globalName
 -- is the Forever frame name, verified in Blizzard's own UI source
 -- (wiki/API-Ledger.md); Scan reads it by name, presence-gated, so
 -- an element whose frame this client lacks never errors. Action
 -- bars 1-8 map onto Forever's MainActionBar plus the MultiBar
--- frames in action-page order; the pet bar counts as an action
--- bar for the flyout rule. The experience row resolves the status
--- tracking manager's container in Scan.
+-- frames in the order Blizzard's MultiBar1-4_IsVisible() checks
+-- them in Blizzard_ActionBar/Shared/MultiActionBars.lua
+-- (BottomLeft, BottomRight, Right, Left), which is Edit Mode's
+-- numbering; bars 6-8 follow on MultiBar5-7. The pet and stance
+-- bars count as action bars for the flyout rule. The experience
+-- row resolves the status tracking manager's container in Scan.
 conceal.ELEMENTS = {
   -- Combat group
   {
@@ -157,7 +160,7 @@ conceal.ELEMENTS = {
     label = "Action bar 2",
     group = "Action Bars",
     kind = "actionbar",
-    globalName = "MultiBarRight",
+    globalName = "MultiBarBottomLeft",
   },
   {
     id = "bar3",
@@ -166,7 +169,7 @@ conceal.ELEMENTS = {
     label = "Action bar 3",
     group = "Action Bars",
     kind = "actionbar",
-    globalName = "MultiBarLeft",
+    globalName = "MultiBarBottomRight",
   },
   {
     id = "bar4",
@@ -175,7 +178,7 @@ conceal.ELEMENTS = {
     label = "Action bar 4",
     group = "Action Bars",
     kind = "actionbar",
-    globalName = "MultiBarBottomRight",
+    globalName = "MultiBarRight",
   },
   {
     id = "bar5",
@@ -184,7 +187,7 @@ conceal.ELEMENTS = {
     label = "Action bar 5",
     group = "Action Bars",
     kind = "actionbar",
-    globalName = "MultiBarBottomLeft",
+    globalName = "MultiBarLeft",
   },
   {
     id = "bar6",
@@ -229,7 +232,7 @@ conceal.ELEMENTS = {
     hcKey = "elStanceHC",
     label = "Stance bar",
     group = "Extra",
-    kind = "frame",
+    kind = "actionbar",
     globalName = "StanceBar",
   },
   {
@@ -399,6 +402,10 @@ end
 function conceal.RowChanged(key)
   if key == "enabled" then
     conceal.Scan.setEnabled(conceal.opts().enabled)
+  elseif key == "opacity" then
+    -- The opacity slider lands at once: dragging it should track
+    -- the mouse, not trail behind a fade. Every other key fades.
+    conceal.Scan.applyOptions(true)
   else
     conceal.Scan.applyOptions()
   end

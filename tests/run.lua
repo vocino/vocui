@@ -4500,6 +4500,14 @@ do -- conceal Logic.decide matrix
   d = mode(player, opts({ opacity = 100 }), ctx())
   check("conceal 100 percent opacity fades to full", d.mode == "faded" and d.alpha == 1)
   check("conceal Logic.element finds bar 8 frame", Logic.element("bar8").globalName == "MultiBar7")
+  check("conceal bar 2 frame follows Edit Mode numbering", Logic.element("bar2").globalName == "MultiBarBottomLeft")
+  check("conceal bar 3 frame follows Edit Mode numbering", Logic.element("bar3").globalName == "MultiBarBottomRight")
+  check("conceal bar 4 frame follows Edit Mode numbering", Logic.element("bar4").globalName == "MultiBarRight")
+  check("conceal bar 5 frame follows Edit Mode numbering", Logic.element("bar5").globalName == "MultiBarLeft")
+  local stance = Logic.element("stance")
+  check("conceal stance bar is an action bar kind", stance.kind == "actionbar")
+  d = mode(stance, opts(), ctx({ flyout = true }))
+  check("conceal flyout keeps the stance bar shown", d.mode == "shown")
   check("conceal Logic.element misses unknown id", Logic.element("nope") == nil)
 end
 
@@ -4711,6 +4719,183 @@ do -- conceal animated fade driver
   check("conceal fade out lands on target", f.alpha == 0)
   check("conceal driver removes itself when done", ns.conceal.Scan.frame.scripts.OnUpdate == nil)
   _G.PlayerFrame = nil
+  _G.InCombatLockdown, _G.UnitExists = nil, nil
+  ns.db = nil
+end
+
+do -- conceal polled hover ticker, cast re-hide, opacity snap
+  local ns = loadConceal()
+  ns.db = {}
+  local function fakeFrame()
+    local f = { alpha = 1, shown = true, scripts = {}, mouseOver = false }
+    function f:SetAlpha(a)
+      self.alpha = a
+    end
+    function f:GetAlpha()
+      return self.alpha
+    end
+    function f:Show()
+      self.shown = true
+    end
+    function f:Hide()
+      self.shown = false
+    end
+    function f:IsShown()
+      return self.shown
+    end
+    function f:IsMouseOver()
+      return self.mouseOver == true
+    end
+    function f:HookScript(script, fn)
+      self.scripts[script] = fn
+    end
+    return f
+  end
+  _G.PlayerFrame = fakeFrame()
+  _G.MainActionBar = fakeFrame()
+  _G.StanceBar = fakeFrame()
+  _G.PlayerCastingBarFrame = fakeFrame()
+  _G.SpellFlyout = fakeFrame()
+  _G.SpellFlyout.shown = false
+  local tickerStub = nil
+  _G.C_Timer = {
+    NewTicker = function(secs, fn)
+      local t = { secs = secs, fn = fn, cancelled = false }
+      function t:Cancel()
+        self.cancelled = true
+      end
+      tickerStub = t
+      return t
+    end,
+  }
+  local inCombatNow, targetNow = false, false
+  _G.InCombatLockdown = function()
+    return inCombatNow
+  end
+  _G.UnitExists = function(unit)
+    return unit == "target" and targetNow
+  end
+  local o = ns.conceal.opts()
+  o.opacity = 35
+  o.fadeIn, o.fadeOut = 2, 2
+  o.elCastBar = true
+  ns.conceal.init()
+  check(
+    "conceal starts a 0.25s poll ticker",
+    tickerStub ~= nil and tickerStub.secs == 0.25 and not tickerStub.cancelled
+  )
+  o.opacity = 50
+  ns.conceal.RowChanged("opacity")
+  check("conceal opacity change snaps with no fade", _G.PlayerFrame.alpha == 0.5)
+  o.opacity = 35
+  ns.conceal.RowChanged("opacity")
+  _G.PlayerCastingBarFrame.shown = true
+  ns.conceal.Scan.onEvent(nil, "UNIT_SPELLCAST_START", "player")
+  check("conceal cast bar re-hides on player cast start", _G.PlayerCastingBarFrame.shown == false)
+  _G.PlayerCastingBarFrame.shown = true
+  ns.conceal.Scan.onEvent(nil, "UNIT_SPELLCAST_START", "party1")
+  check("conceal cast start for another unit does not re-hide", _G.PlayerCastingBarFrame.shown == true)
+  ns.conceal.Scan.onEvent(nil, "UNIT_SPELLCAST_CHANNEL_START", "player")
+  check("conceal cast bar re-hides on player channel start", _G.PlayerCastingBarFrame.shown == false)
+  _G.PlayerFrame.mouseOver = true
+  check("conceal pollHover reports a hover change", ns.conceal.Scan.pollHover() == true)
+  local driver = ns.conceal.Scan.frame.scripts.OnUpdate
+  driver(nil, 2)
+  check("conceal polled hover shows the player frame", _G.PlayerFrame.alpha == 1)
+  check("conceal steady poll tick does not re-apply", ns.conceal.Scan.pollHover() == false)
+  _G.PlayerFrame.mouseOver = false
+  tickerStub.fn()
+  driver = ns.conceal.Scan.frame.scripts.OnUpdate
+  driver(nil, 1)
+  check("conceal ticker fade out is halfway at half time", _G.PlayerFrame.alpha == 0.675)
+  tickerStub.fn()
+  driver(nil, 1)
+  check("conceal steady ticker tick does not restart the fade", _G.PlayerFrame.alpha == 0.35)
+  _G.SpellFlyout.shown = true
+  check("conceal flyout poll tick re-applies", ns.conceal.Scan.pollHover() == true)
+  driver = ns.conceal.Scan.frame.scripts.OnUpdate
+  driver(nil, 2)
+  check(
+    "conceal flyout poll keeps bars and stance shown",
+    _G.MainActionBar.alpha == 1 and _G.StanceBar.alpha == 1 and _G.PlayerFrame.alpha == 0.35
+  )
+  _G.SpellFlyout.shown = false
+  ns.conceal.Scan.pollHover()
+  driver = ns.conceal.Scan.frame.scripts.OnUpdate
+  driver(nil, 2)
+  check("conceal bars fade again when the flyout closes", _G.MainActionBar.alpha == 0.35 and _G.StanceBar.alpha == 0.35)
+  o.enabled = false
+  ns.conceal.RowChanged("enabled")
+  check("conceal disabling cancels the poll ticker", tickerStub.cancelled == true)
+  check("conceal pollHover is inert while disabled", ns.conceal.Scan.pollHover() == false)
+  _G.PlayerFrame, _G.MainActionBar, _G.StanceBar, _G.PlayerCastingBarFrame, _G.SpellFlyout = nil, nil, nil, nil, nil
+  _G.C_Timer = nil
+  _G.InCombatLockdown, _G.UnitExists = nil, nil
+  ns.db = nil
+end
+
+do -- conceal minimap fades to 0 before hiding, show cancels
+  local ns = loadConceal()
+  ns.db = {}
+  local f = { alpha = 1, shown = true, scripts = {} }
+  function f:SetAlpha(a)
+    self.alpha = a
+  end
+  function f:GetAlpha()
+    return self.alpha
+  end
+  function f:Show()
+    self.shown = true
+  end
+  function f:Hide()
+    self.shown = false
+  end
+  function f:IsShown()
+    return self.shown
+  end
+  function f:IsMouseOver()
+    return false
+  end
+  function f:HookScript(script, fn)
+    self.scripts[script] = fn
+  end
+  _G.MinimapCluster = f
+  local inCombatNow = false
+  _G.InCombatLockdown = function()
+    return inCombatNow
+  end
+  _G.UnitExists = function()
+    return false
+  end
+  local o = ns.conceal.opts()
+  o.opacity = 0
+  o.fadeIn, o.fadeOut = 0.5, 0.5
+  ns.conceal.init()
+  check("conceal minimap stays shown at fade start", f.shown == true and f.alpha == 1)
+  local driver = ns.conceal.Scan.frame.scripts.OnUpdate
+  driver(nil, 0.25)
+  check("conceal minimap stays shown mid fade to hidden", f.shown == true and f.alpha == 0.5)
+  inCombatNow = true
+  ns.conceal.Scan.applyAll()
+  driver = ns.conceal.Scan.frame.scripts.OnUpdate
+  driver(nil, 0.5)
+  check("conceal combat mid fade cancels the minimap hide", f.shown == true and f.alpha == 1)
+  inCombatNow = false
+  ns.conceal.Scan.applyAll()
+  driver = ns.conceal.Scan.frame.scripts.OnUpdate
+  driver(nil, 0.25)
+  check("conceal minimap fading out again stays shown", f.shown == true and f.alpha == 0.5)
+  driver(nil, 0.25)
+  check("conceal minimap hides when the fade completes", f.shown == false and f.alpha == 0)
+  inCombatNow = true
+  ns.conceal.Scan.applyAll()
+  driver = ns.conceal.Scan.frame.scripts.OnUpdate
+  driver(nil, 0.5)
+  check("conceal combat revives the hidden minimap", f.shown == true and f.alpha == 1)
+  inCombatNow = false
+  ns.conceal.RowChanged("opacity")
+  check("conceal opacity change hides the minimap at once", f.shown == false)
+  _G.MinimapCluster = nil
   _G.InCombatLockdown, _G.UnitExists = nil, nil
   ns.db = nil
 end

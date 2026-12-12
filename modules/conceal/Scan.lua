@@ -8,11 +8,13 @@ conceal.Scan = Scan
 -- name, watches combat, target, hover, flyout, and Edit Mode, and
 -- fades opacity toward what Logic.decide() asks for. Only alpha
 -- changes (plus the two explicit hides: the cast bar turned off,
--- and the minimap at 0%); positions, sizes, and Edit Mode layouts
--- are never touched. Every Blizzard read is presence-gated, so a
+-- and the minimap at 0%, which fades to 0 first and hides when
+-- the fade lands); positions, sizes, and Edit Mode layouts are
+-- never touched. Every Blizzard read is presence-gated, so a
 -- frame this client lacks is skipped, never an error. Turning an
 -- element or the module off restores alpha 1 and shows again
--- anything Conceal itself hid.
+-- anything Conceal itself hid. While on, a 0.25-second ticker
+-- polls hover and context and re-applies only on change.
 
 local frame = nil
 local editMode = false
@@ -20,6 +22,8 @@ local editSubscribed = false
 local hovered = {}
 local states = {}
 local active = false
+local ticker = nil
+local lastPollCtx = nil
 
 local function combat()
   if type(InCombatLockdown) == "function" then
@@ -81,6 +85,8 @@ local EVENTS = {
   "PLAYER_REGEN_ENABLED",
   "PLAYER_TARGET_CHANGED",
   "UNIT_TARGET",
+  "UNIT_SPELLCAST_START",
+  "UNIT_SPELLCAST_CHANNEL_START",
   "PLAYER_ENTERING_WORLD",
   "SPELL_FLYOUT_UPDATE",
   "ADDON_LOADED",
@@ -119,7 +125,15 @@ end
 local function stateFor(def)
   local state = states[def.id]
   if state == nil then
-    state = { def = def, frame = nil, hooked = false, hiddenByUs = false, alpha = 1, anim = nil }
+    state = {
+      def = def,
+      frame = nil,
+      hooked = false,
+      hiddenByUs = false,
+      alpha = 1,
+      anim = nil,
+      pendingHide = false,
+    }
     states[def.id] = state
   end
   return state
@@ -142,11 +156,26 @@ local function setAlpha(state, alpha)
   end
 end
 
-local function hideOurs(state)
-  if not state.hiddenByUs then
-    if callMethod(state.frame, "Hide") then
-      state.hiddenByUs = true
+local function frameShown(state)
+  local candidate = state.frame
+  if type(candidate) == "table" and type(candidate.IsShown) == "function" then
+    local ok, shown = pcall(candidate.IsShown, candidate)
+    if ok and type(shown) == "boolean" then
+      return shown
     end
+  end
+  return nil
+end
+
+local function hideOurs(state)
+  -- Blizzard can re-show a frame Conceal hid (a cast starting
+  -- re-shows the cast bar); trust IsShown over the flag, so a
+  -- re-applied hide lands again instead of being skipped.
+  if state.hiddenByUs and frameShown(state) ~= true then
+    return
+  end
+  if callMethod(state.frame, "Hide") then
+    state.hiddenByUs = true
   end
 end
 
@@ -183,6 +212,12 @@ local function onUpdate(_, elapsed)
       setAlpha(state, alpha)
       if alpha == anim.to then
         state.anim = nil
+        if state.pendingHide then
+          -- The minimap fade-then-hide lands only here, when the
+          -- fade completes; a show decision clears the flag first.
+          state.pendingHide = false
+          hideOurs(state)
+        end
       end
     end
   end
@@ -197,7 +232,7 @@ local function ensureDriver()
   end
 end
 
-local function applyOne(state, o, ctx)
+local function applyOne(state, o, ctx, instant)
   local candidate = state.frame
   if not usable(candidate) then
     return
@@ -210,11 +245,45 @@ local function applyOne(state, o, ctx)
     hover = hovered[state.def.id] == true,
   }
   local decision = Logic.decide(state.def, o, elCtx)
-  if decision.mode == "off" or decision.mode == "hidden" then
+  if decision.mode == "off" then
     state.anim = nil
+    state.pendingHide = false
     hideOurs(state)
     return
   end
+  if decision.mode == "hidden" then
+    -- Minimap at 0%: fade to 0 over fadeOut first, Hide() only
+    -- when the fade lands (instantly when fadeOut is 0 or the
+    -- opacity slider just moved). A show decision arriving
+    -- mid-fade clears pendingHide below and cancels the hide.
+    if state.hiddenByUs and frameShown(state) == false then
+      state.anim = nil
+      state.pendingHide = false
+      return
+    end
+    showOurs(state)
+    local cur = currentAlpha(state)
+    state.alpha = cur
+    local dur = instant == true and 0 or Logic.clampFade(o.fadeOut)
+    if dur <= 0 or frame == nil then
+      state.anim = nil
+      state.pendingHide = false
+      setAlpha(state, 0)
+      hideOurs(state)
+      return
+    end
+    if cur <= 0 then
+      state.anim = nil
+      state.pendingHide = false
+      hideOurs(state)
+      return
+    end
+    state.pendingHide = true
+    state.anim = { from = cur, to = 0, dur = dur, elapsed = 0 }
+    ensureDriver()
+    return
+  end
+  state.pendingHide = false
   showOurs(state)
   local target = decision.alpha
   local cur = currentAlpha(state)
@@ -223,7 +292,7 @@ local function applyOne(state, o, ctx)
     state.anim = nil
     return
   end
-  local dur = Logic.clampFade(target > cur and o.fadeIn or o.fadeOut)
+  local dur = instant == true and 0 or Logic.clampFade(target > cur and o.fadeIn or o.fadeOut)
   if dur <= 0 or frame == nil then
     state.anim = nil
     setAlpha(state, target)
@@ -242,22 +311,95 @@ local function context()
   }
 end
 
-function Scan.applyAll()
+function Scan.applyAll(instant)
   if not active then
     return
   end
   local o = conceal.opts()
   local ctx = context()
   for _, def in ipairs(Logic.ELEMENTS) do
-    applyOne(stateFor(def), o, ctx)
+    applyOne(stateFor(def), o, ctx, instant)
   end
 end
 
 -- Live settings change: re-resolve first, because a load-on-demand
--- frame may have appeared since the last pass.
-function Scan.applyOptions()
+-- frame may have appeared since the last pass. instant (the opacity
+-- slider) lands every element at its target alpha with no fade.
+function Scan.applyOptions(instant)
   Scan.resolveAll()
-  Scan.applyAll()
+  Scan.applyAll(instant)
+end
+
+-- One polled hover pass (the ticker and the tests call this): read
+-- IsMouseOver() per element, presence-gated, into hovered; action
+-- bars also count a shown spell flyout as hover, as decide() does.
+-- Re-applies only when the hover set or the combat/target/flyout
+-- context changed since the last tick, so a steady state never
+-- restarts a running fade. Returns whether it re-applied.
+function Scan.pollHover()
+  if not active then
+    return false
+  end
+  local changed = false
+  local flyout = flyoutOpen()
+  for _, def in ipairs(Logic.ELEMENTS) do
+    local state = states[def.id]
+    if state ~= nil and usable(state.frame) and type(state.frame.IsMouseOver) == "function" then
+      local ok, over = pcall(state.frame.IsMouseOver, state.frame)
+      local now = ok and over == true
+      if def.kind == "actionbar" and flyout then
+        now = true
+      end
+      if now ~= (hovered[def.id] == true) then
+        changed = true
+        if now then
+          hovered[def.id] = true
+        else
+          hovered[def.id] = nil
+        end
+      end
+    end
+  end
+  local ctx = context()
+  if
+    lastPollCtx == nil
+    or ctx.combat ~= lastPollCtx.combat
+    or ctx.target ~= lastPollCtx.target
+    or ctx.flyout ~= lastPollCtx.flyout
+  then
+    changed = true
+  end
+  lastPollCtx = ctx
+  if changed then
+    Scan.applyAll()
+  end
+  return changed
+end
+
+local function startTicker()
+  if ticker ~= nil then
+    return
+  end
+  if type(C_Timer) ~= "table" or type(C_Timer.NewTicker) ~= "function" then
+    return
+  end
+  local ok, created = pcall(C_Timer.NewTicker, 0.25, function()
+    Scan.pollHover()
+  end)
+  if ok and created ~= nil then
+    ticker = created
+    lastPollCtx = context()
+  end
+end
+
+local function stopTicker()
+  if ticker ~= nil then
+    if type(ticker.Cancel) == "function" then
+      pcall(ticker.Cancel, ticker)
+    end
+    ticker = nil
+  end
+  lastPollCtx = nil
 end
 
 local function hookHover(state)
@@ -292,6 +434,7 @@ function Scan.resolveAll()
       state.hooked = false
       state.hiddenByUs = false
       state.anim = nil
+      state.pendingHide = false
       if usable(candidate) then
         state.alpha = currentAlpha(state)
       end
@@ -307,6 +450,7 @@ local function restoreAll()
   for _, state in pairs(states) do
     if usable(state.frame) then
       state.anim = nil
+      state.pendingHide = false
       setAlpha(state, 1)
       showOurs(state)
     end
@@ -337,7 +481,7 @@ local function subscribeEditMode()
 end
 
 local function onEvent(_, event, ...)
-  if event == "UNIT_TARGET" then
+  if event == "UNIT_TARGET" or event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START" then
     local unit = ...
     if unit ~= "player" then
       return
@@ -369,8 +513,10 @@ function Scan.setEnabled(on)
     end
     Scan.resolveAll()
     Scan.applyAll()
+    startTicker()
   else
     active = false
+    stopTicker()
     for _, event in ipairs(EVENTS) do
       unreg(event)
     end
