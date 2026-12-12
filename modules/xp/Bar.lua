@@ -96,6 +96,10 @@ end
 -- mode is "xp", "rep", "honor", or "dormant"; derived from the capped
 -- snapshot, never toggled.
 local frame, barText, restFill, questFill, frameTex, pip
+local pinPanel, pinTitle, pinCloseLabel
+local pinLinePool = {}
+local pinOpen = false
+local clickDragged = false
 ---@type StatusBar&GradualAnimatedStatusBarMixin
 local bar
 local restOk, questOk, pipOk, hasAnimatedBar = false, false, false, false
@@ -870,6 +874,7 @@ local function refreshRep(o)
   pip:Hide()
   applyNativeBar()
   xp.barShown(o.shown)
+  xp.refreshPin()
 end
 
 local function refreshHonor(o)
@@ -909,6 +914,7 @@ local function refreshHonor(o)
   pip:Hide()
   applyNativeBar()
   xp.barShown(o.shown)
+  xp.refreshPin()
 end
 
 function xp.refresh()
@@ -926,6 +932,7 @@ function xp.refresh()
   if mode == "dormant" then
     xp.barShown(false)
     applyNativeBar()
+    xp.hidePin()
     return
   end
   if mode == "rep" then
@@ -1014,6 +1021,7 @@ function xp.refresh()
   end
   applyNativeBar()
   xp.barShown(o.shown)
+  xp.refreshPin()
 end
 
 -- Native hides the prediction fill when rested overflows the bar, but
@@ -1263,6 +1271,237 @@ function xp.showTip()
   tooltipSession()
   tooltipBonuses("xp", "No XP bonus")
   GameTooltip:Show()
+end
+
+-- Pinned panel --------------------------------------------------------------
+-- Clicking the bar pins the same readout into a VocUI panel that stays
+-- open until its x is clicked (or the bar is clicked again). It is
+-- session-only: nothing is saved, and stopping the module closes it.
+-- The 1-second refresh repaints it, so XP per hour stays live.
+local PIN_WIDTH = 340
+local PIN_LINE_HEIGHT = 14
+
+function xp.isPinned()
+  return pinOpen
+end
+
+local function pinAdd(lines, text, token)
+  if text == nil or text == "" then
+    return
+  end
+  lines[#lines + 1] = { text = text, token = token or "text" }
+end
+
+-- The pinned lines, in tooltip order for the current mode: title and
+-- sub-line, progress, goal, session and history, then bonuses.
+function xp.pinLines()
+  local lines = {}
+  if mode == "rep" then
+    local progress = xp.repTracked() and xp.readRepProgress(xp.repTracked()) or nil
+    local est = repEstimate(progress)
+    pinAdd(lines, xp.titleText(est), "gold")
+    pinAdd(lines, xp.subText(est), "muted")
+    if progress then
+      local stats = xp.repStatsLine(progress)
+      if stats then
+        pinAdd(lines, progress.name .. ": " .. stats, "text")
+      else
+        pinAdd(lines, progress.name .. " — " .. progress.capLabel, "text")
+      end
+      if progress.pending then
+        pinAdd(lines, "Paragon reward pending", "green")
+      end
+    end
+    pinAdd(lines, xp.goalLineRep(progress, est), "text")
+  elseif mode == "honor" then
+    local progress = xp.readRankPointsProgress()
+    local est = honorEstimate(progress)
+    pinAdd(lines, xp.titleText(est), "gold")
+    pinAdd(lines, xp.subText(est), "muted")
+    if progress then
+      pinAdd(lines, xp.honorStatsLine(progress), "text")
+    end
+    pinAdd(lines, xp.honorCurrencyLine(xp.clock()), "text")
+  else
+    local est = xp.estimate(rateTracker, xp.clock(), baseline, paused)
+    local longEta = xp.etaSeconds(etaTracker, xp.clock(), est.remainingXp or 0)
+    if est.etaSeconds and (est.remainingXp or 0) > 0 then
+      est.etaSeconds = longEta or est.etaSeconds
+    end
+    pinAdd(lines, xp.titleText(est), "gold")
+    pinAdd(lines, xp.subText(est), "muted")
+    pinAdd(lines, xp.progressLine(baseline), "text")
+    local bankedXp, ready = xp.questBank()
+    pinAdd(lines, xp.goalLineXP(baseline, est, bankedXp, ready), "text")
+    local seg = xp.barSegments(baseline, xp.restedAmount(), bankedXp)
+    if seg and baseline then
+      local restedRight = xp.restedText(xp.restedAmount(), baseline.req)
+      if seg.hasRested and seg.restedPct >= 0.5 and restedRight then
+        pinAdd(lines, "Rested: " .. restedRight .. " of level", "text")
+      end
+      local questRight = xp.questText(bankedXp, ready, baseline.req)
+      if ready > 0 and seg.questEnd > seg.progress and seg.questPct >= 0.5 and questRight then
+        local noun = ready == 1 and "quest" or "quests"
+        pinAdd(lines, ("%d %s ready: "):format(ready, noun) .. questRight .. " of level", "text")
+      end
+    end
+  end
+  pinAdd(lines, xp.sessionLine(xp.clock(), paused), "text")
+  for _, h in ipairs(xp.historyRows(xp.clock())) do
+    pinAdd(lines, h, "muted")
+  end
+  pinAdd(lines, "Bonuses", "text")
+  local which = mode == "rep" and "rep" or (mode == "honor" and "honor" or "xp")
+  local bonuses = xp.bonusLines(which)
+  if #bonuses == 0 then
+    pinAdd(lines, which == "xp" and "No XP bonus" or (which == "rep" and "No rep bonus" or "No rank bonus"), "red")
+  else
+    for _, b in ipairs(bonuses) do
+      pinAdd(lines, b, "green")
+    end
+  end
+  for _, m in ipairs(xp.missingLines(which)) do
+    pinAdd(lines, m, "muted")
+  end
+  return lines
+end
+
+local function setLineColor(fs, token)
+  local c = ns.COLORS[token] or ns.COLORS.text
+  if type(fs.SetTextColor) == "function" then
+    pcall(fs.SetTextColor, fs, c[1], c[2], c[3])
+  end
+end
+
+local function buildPinPanel()
+  if pinPanel ~= nil then
+    return pinPanel
+  end
+  local ok, panel = pcall(CreateFrame, "Frame", "VocUIXpPinFrame", UIParent, "TooltipBackdropTemplate")
+  if not ok or panel == nil then
+    panel = CreateFrame("Frame", "VocUIXpPinFrame", UIParent)
+  end
+  pinPanel = panel
+  if type(panel.SetFrameStrata) == "function" then
+    pcall(panel.SetFrameStrata, panel, "HIGH")
+  end
+  panel:SetSize(PIN_WIDTH, 80)
+  if type(panel.SetClampedToScreen) == "function" then
+    panel:SetClampedToScreen(true)
+  end
+  if type(panel.EnableMouse) == "function" then
+    panel:EnableMouse(true)
+  end
+  panel:Hide()
+  pinTitle = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  pinTitle:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, -10)
+  pinTitle:SetText("Experience")
+  setLineColor(pinTitle, "gold")
+  local close = CreateFrame("Button", nil, panel)
+  close:SetSize(20, 20)
+  close:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -4, -4)
+  pinCloseLabel = close:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  pinCloseLabel:SetPoint("CENTER", close, "CENTER", 0, 0)
+  pinCloseLabel:SetText("x")
+  close.label = pinCloseLabel
+  setLineColor(pinCloseLabel, "muted")
+  close:SetScript("OnClick", function()
+    xp.closePin()
+  end)
+  close:SetScript("OnEnter", function()
+    setLineColor(pinCloseLabel, "gold")
+    if type(GameTooltip) == "table" then
+      GameTooltip:SetOwner(close, "ANCHOR_RIGHT")
+      GameTooltip:SetText("Close", ns.COLORS.text[1], ns.COLORS.text[2], ns.COLORS.text[3])
+      GameTooltip:Show()
+    end
+  end)
+  close:SetScript("OnLeave", function()
+    setLineColor(pinCloseLabel, "muted")
+    if type(GameTooltip) == "table" then
+      GameTooltip:Hide()
+    end
+  end)
+  panel.closeButton = close
+  return panel
+end
+
+-- Repaint the pinned panel from live data. Returns false when it is
+-- not pinned, so refresh paths can call it unconditionally.
+function xp.refreshPin()
+  if not pinOpen or frame == nil then
+    return false
+  end
+  if mode == "dormant" or not xp.opts().shown then
+    xp.hidePin()
+    return false
+  end
+  local panel = buildPinPanel()
+  local lines = xp.pinLines()
+  if #lines > 0 then
+    pinTitle:SetText(lines[1].text)
+    table.remove(lines, 1)
+  end
+  for i, line in ipairs(lines) do
+    local fs = pinLinePool[i]
+    if fs == nil then
+      fs = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+      pinLinePool[i] = fs
+    end
+    fs:ClearAllPoints()
+    fs:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, -(10 + i * PIN_LINE_HEIGHT))
+    if type(fs.SetJustifyH) == "function" then
+      pcall(fs.SetJustifyH, fs, "LEFT")
+    end
+    fs:SetText(line.text)
+    setLineColor(fs, line.token)
+    fs:Show()
+  end
+  for i = #lines + 1, #pinLinePool do
+    pinLinePool[i]:Hide()
+  end
+  panel:SetSize(PIN_WIDTH, 28 + (#lines + 1) * PIN_LINE_HEIGHT)
+  panel:ClearAllPoints()
+  panel:SetPoint("BOTTOM", frame, "TOP", 0, 6)
+  panel:Show()
+  return true
+end
+
+function xp.hidePin()
+  pinOpen = false
+  if pinPanel ~= nil then
+    pinPanel:Hide()
+  end
+end
+
+function xp.openPin()
+  if mode == "dormant" then
+    return false
+  end
+  pinOpen = true
+  if type(GameTooltip) == "table" then
+    GameTooltip:Hide()
+  end
+  ns.play("open")
+  xp.refreshPin()
+  return true
+end
+
+function xp.closePin()
+  if not pinOpen then
+    return false
+  end
+  xp.hidePin()
+  ns.play("close")
+  return true
+end
+
+function xp.togglePin()
+  if pinOpen then
+    xp.closePin()
+    return false
+  end
+  return xp.openPin()
 end
 
 -- Snapshots and the cap ---------------------------------------------------
@@ -2246,9 +2485,27 @@ local function buildFrame()
   -- Drag to move; position persists in VocUIDB.modules.xp. Lock gates
   -- the drag, and an open Edit Mode session tempers the lock.
   frame:RegisterForDrag("LeftButton")
+  frame:SetScript("OnMouseDown", function()
+    clickDragged = false
+  end)
+  frame:SetScript("OnMouseUp", function(_, button)
+    if button ~= nil and button ~= "LeftButton" then
+      return
+    end
+    if clickDragged then
+      clickDragged = false
+      return
+    end
+    if dragging then
+      return
+    end
+    xp.togglePin()
+  end)
   frame:SetScript("OnDragStart", function()
     if draggable() then
       dragging = true
+      local _, _, _, x, y = frame:GetPoint(1)
+      frame.dragStartX, frame.dragStartY = x, y
       frame:StartMoving()
     end
   end)
@@ -2257,11 +2514,20 @@ local function buildFrame()
     frame:StopMovingOrSizing()
     local o = xp.opts()
     local point, _, _, x, y = frame:GetPoint(1)
+    if
+      frame.dragStartX ~= nil
+      and (math.abs((x or 0) - frame.dragStartX) > 2 or math.abs((y or 0) - frame.dragStartY) > 2)
+    then
+      clickDragged = true
+    end
+    frame.dragStartX, frame.dragStartY = nil, nil
     o.point, o.x, o.y = point, math.floor((x or 0) + 0.5), math.floor((y or 0) + 0.5)
   end)
   frame:SetScript("OnEnter", function()
     xp.showBarLabel()
-    xp.showTip()
+    if not pinOpen then
+      xp.showTip()
+    end
   end)
   frame:SetScript("OnLeave", function()
     xp.hideBarLabel()
@@ -2307,6 +2573,7 @@ function xp.stop()
     frame:UnregisterEvent("UNIT_AURA")
     xp.barShown(false)
   end
+  xp.hidePin()
   mode = "dormant"
   applyNativeBar()
 end

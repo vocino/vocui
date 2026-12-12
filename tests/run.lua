@@ -2775,6 +2775,78 @@ do -- lifecycle: init, toggle, pause, and reset run headless
   ns.db = nil
 end
 
+do -- pinned panel: click pins the tooltip open, x closes it, refresh stays live
+  local now = 2000
+  _G.GetTime = function()
+    return now
+  end
+  _G.UnitXP = function()
+    return 100
+  end
+  _G.UnitXPMax = function()
+    return 1000
+  end
+  _G.UnitLevel = function()
+    return 10
+  end
+  _G.GetMaxPlayerLevel = function()
+    return 60
+  end
+  _G.GetMaxLevelForPlayerExpansion = function()
+    return 60
+  end
+  local ns = loadXp()
+  ns.db = { modules = { xp = {} } }
+  local built = #mock.frames
+  capturePrint(function()
+    ns.xp.init()
+  end)
+  local frame = mock.frames[built + 1]
+  check("pin starts closed", ns.xp.isPinned() == false)
+  frame.scripts.OnMouseUp(frame, "LeftButton")
+  check("clicking the bar pins the panel open", ns.xp.isPinned() == true)
+  local panel = mock.frames[#mock.frames - 1]
+  check("pinned panel shows with an x close button", panel ~= nil and panel.shown == true and panel.closeButton ~= nil)
+  check("close button reads x", panel.closeButton.label ~= nil and panel.closeButton.label.text == "x")
+  local lines = ns.xp.pinLines()
+  check("pinned lines carry the session readout", lines[1] ~= nil and lines[#lines] ~= nil)
+  frame.scripts.OnLeave(frame)
+  check("leaving the bar keeps the panel open", ns.xp.isPinned() == true and panel.shown == true)
+  now = 2100
+  _G.UnitXP = function()
+    return 250
+  end
+  frame.scripts.OnEvent(frame, "PLAYER_XP_UPDATE")
+  check("pinned panel refreshes live after a gain", ns.xp.refreshPin() == true and ns.xp.sessionStats(now).xp == 150)
+  frame.scripts.OnMouseUp(frame, "LeftButton")
+  check("clicking the bar again closes the panel", ns.xp.isPinned() == false)
+  frame.scripts.OnMouseUp(frame, "LeftButton")
+  check("clicking the bar reopens the panel", ns.xp.isPinned() == true)
+  panel.closeButton.scripts.OnClick(panel.closeButton)
+  check("the x closes the panel", ns.xp.isPinned() == false and panel.shown == false)
+  frame.GetPoint = function()
+    return "BOTTOM", nil, nil, 0, 0
+  end
+  frame.scripts.OnMouseDown(frame)
+  frame.scripts.OnDragStart(frame)
+  frame.GetPoint = function()
+    return "BOTTOM", nil, nil, 100, 0
+  end
+  frame.scripts.OnDragStop(frame)
+  frame.scripts.OnMouseUp(frame, "LeftButton")
+  check("dragging to move does not toggle the panel", ns.xp.isPinned() == false)
+  frame.scripts.OnMouseUp(frame, "LeftButton")
+  check("panel opens again before module off", ns.xp.isPinned() == true)
+  ns.db.modules.xp.enabled = false
+  capturePrint(function()
+    ns.xp.RowChanged("enabled")
+  end)
+  check("turning the module off closes the panel", ns.xp.isPinned() == false)
+  _G.GetTime, _G.UnitXP, _G.UnitXPMax, _G.UnitLevel = nil, nil, nil, nil
+  _G.GetMaxPlayerLevel, _G.GetMaxLevelForPlayerExpansion = nil, nil
+  ns.db = nil
+end
+
 do -- rep mode: cap pivots the bar, pins hold it
   _G.GetMaxPlayerLevel = function()
     return 60
