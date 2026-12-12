@@ -12,6 +12,7 @@
 ## AddonCompartmentFuncOnLeave: VocUI_CompartmentLeave
 ## X-Website: https://github.com/vocino/vocui
 ## X-License: MIT
+## X-Curse-Project-ID: 1870357
 
 core/Palette.lua
 core/Chat.lua
