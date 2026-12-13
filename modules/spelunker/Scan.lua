@@ -166,6 +166,10 @@ function Scan.hookList()
   if type(_G.LFGDungeonListButton_SetDungeon) ~= "function" then
     return false
   end
+  -- The analyzer models only the table form of hooksecurefunc; the
+  -- string form is the global-function hook, and the type check
+  -- above is the real guard.
+  ---@diagnostic disable-next-line: type-mismatch
   if not pcall(hooksecurefunc, "LFGDungeonListButton_SetDungeon", onSetDungeon) then
     return false
   end
