@@ -100,6 +100,7 @@ local pinPanel, pinTitle, pinCloseLabel
 local pinLinePool = {}
 local pinOpen = false
 local pinPos = nil -- user-dragged panel anchor, session-only like the pin itself
+local pinDragging = false
 local clickDragged = false
 ---@type StatusBar&GradualAnimatedStatusBarMixin
 local bar
@@ -1288,6 +1289,10 @@ end
 
 -- The user-dragged panel anchor ({ point, relPoint, x, y } against
 -- UIParent), or nil while the panel still follows the bar.
+function xp.isPinDragging()
+  return pinDragging
+end
+
 function xp.pinPosition()
   if pinPos == nil then
     return nil
@@ -1413,14 +1418,17 @@ local function buildPinPanel()
     panel:RegisterForDrag("LeftButton")
   end
   panel:SetScript("OnDragStart", function()
+    pinDragging = true
     panel:StartMoving()
   end)
   panel:SetScript("OnDragStop", function()
+    pinDragging = false
     panel:StopMovingOrSizing()
     local point, _, relPoint, x, y = panel:GetPoint(1)
     if point ~= nil then
       pinPos = { point = point, relPoint = relPoint or point, x = x or 0, y = y or 0 }
     end
+    xp.refreshPin()
   end)
   panel:Hide()
   pinTitle = panel:CreateFontString(nil, "OVERLAY", "GameTooltipHeaderText")
@@ -1462,6 +1470,13 @@ end
 function xp.refreshPin()
   if not pinOpen or frame == nil then
     return false
+  end
+  if pinDragging then
+    -- Mid-drag the engine owns the panel's anchor: clearing and
+    -- re-setting its point here (the 1-second refresh) snapped a
+    -- panel being dragged to the screen edge back to its old anchor.
+    -- Repaint resumes on drag stop.
+    return true
   end
   if mode == "dormant" or not xp.opts().shown then
     xp.hidePin()
@@ -1505,6 +1520,7 @@ end
 
 function xp.hidePin()
   pinOpen = false
+  pinDragging = false
   if pinPanel ~= nil then
     pinPanel:Hide()
   end

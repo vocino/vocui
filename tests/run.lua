@@ -2847,6 +2847,11 @@ do -- pinned panel: click pins the tooltip open, x closes it, refresh stays live
     return "CENTER", nil, "CENTER", 40, 80
   end
   panel.scripts.OnDragStart(panel)
+  panel.points = { "SENTINEL" }
+  check(
+    "refresh mid-drag leaves the panel anchor alone",
+    ns.xp.refreshPin() == true and panel.points[1] == "SENTINEL" and ns.xp.isPinDragging() == true
+  )
   panel.scripts.OnDragStop(panel)
   local moved = ns.xp.pinPosition()
   check(
