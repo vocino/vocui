@@ -42,6 +42,7 @@ crafting.descriptor = {
   title = "Crafting",
   toggle = "Vendor Craft Counts",
   job = "Marks recipes a vendor trip would unlock, with the shopping list on hover",
+  off = "Recipe rows stop gaining vendor counts",
   default = true,
   section = "Crafting",
   opts = function()

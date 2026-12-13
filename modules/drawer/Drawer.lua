@@ -30,6 +30,7 @@ drawer.descriptor = {
   title = "Drawer",
   toggle = "Drawers",
   job = "Flyout drawers from macro directives",
+  off = "Drawers stop popping; macros keep their text",
   default = true,
   section = "Action Bars",
   opts = function()

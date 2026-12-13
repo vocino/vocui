@@ -384,6 +384,7 @@ function conceal.rows()
       rows[#rows + 1] = {
         key = def.hcKey,
         kind = "checkbox",
+        parent = def.key,
         label = "Hide " .. def.label:lower() .. " in combat",
         tooltip = "Stay faded during combat; hover still shows it",
       }
@@ -418,6 +419,7 @@ conceal.descriptor = {
   title = "Conceal",
   toggle = "Fade UI out of combat",
   job = "Fades default UI out of combat with no target; combat, target, or hover brings it back",
+  off = "Every faded frame returns and stays",
   default = true,
   section = "Conceal",
   opts = function()

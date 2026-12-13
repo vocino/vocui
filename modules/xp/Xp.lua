@@ -294,6 +294,7 @@ xp.descriptor = {
   title = "Experience",
   toggle = "XP Bar",
   job = "Rolling XP per hour and time to level on a native bar, reputation at max level",
+  off = "The XP bar hides until turned back on",
   default = true,
   section = "Leveling",
   opts = function()

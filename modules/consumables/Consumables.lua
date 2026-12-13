@@ -46,6 +46,7 @@ consumables.descriptor = {
   title = "Consumables",
   toggle = "Auto Consumables",
   job = "Best-item macros for potions, mana, food, drink, bandages, and scrolls",
+  off = "The six macros stop updating and keep their last item",
   default = true,
   section = "Action Bars",
   opts = function()

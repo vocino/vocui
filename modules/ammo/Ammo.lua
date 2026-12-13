@@ -65,7 +65,8 @@ function ammo.RowChanged(key)
 end
 
 -- Slash on/off flips the module the way the checkbox does, and says
--- so in the same words.
+-- so in the same words. It sounds like the checkbox it is (Craft:
+-- slash toggles count).
 function ammo.setEnabled(on)
   local opts = ammo.opts()
   if on then
@@ -73,6 +74,7 @@ function ammo.setEnabled(on)
   else
     opts.enabled = false
   end
+  ns.play(opts.enabled and "on" or "off")
   ammo.Scan.setEnabled(opts.enabled)
   if opts.enabled then
     ns.say("ammo module on")
@@ -142,6 +144,7 @@ ammo.descriptor = {
   title = "Ammo",
   toggle = "Auto Ammo",
   job = "Fills free slots with the best projectiles each vendor sells",
+  off = "Vendors stop refilling the quiver or pouch",
   default = true,
   section = "Gear",
   IsAvailable = function()

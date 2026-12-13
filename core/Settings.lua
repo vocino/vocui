@@ -208,7 +208,10 @@ end
 -- controls (Principles #14: settings are data, never hand-built frames
 -- per option). The core registers each row, wires the value-changed
 -- callback so a change applies at once with no reload, and gates
--- child rows on the enable toggle (disabled, never hidden). Today
+-- child rows on the enable toggle (disabled, never hidden). A row
+-- may name a sibling `parent` key to chain under that row instead
+-- (child rows indent under their own control, Craft "Settings
+-- panels"); the rest chain to the master toggle. Today
 -- the only rows built are master toggles; the row kinds stay ready
 -- for a play-time adjustment that earns its place. Header rows
 -- ({ kind = "header", label }) are plain section labels and register
@@ -228,43 +231,62 @@ function settings.BuildPage(page, tag, state, defaults, rows, isEnabled, onChang
   end
   local built = 0
   local parentInit = nil
+  local byKey = {}
   for _, row in ipairs(rows) do
     if type(row) == "table" and row.kind == "button" then
-      if settings.BuildButton(page, row, onChange, parentInit, isEnabled) then
+      local parent = parentInit
+      if type(row.parent) == "string" and byKey[row.parent] then
+        parent = byKey[row.parent]
+      end
+      if settings.BuildButton(page, row, onChange, parent, isEnabled) then
         built = built + 1
       end
     elseif type(row) == "table" and row.kind == "header" and type(row.label) == "string" then
-      settings.AddNote(page, row.label)
-    elseif type(row.key) == "string" then
-      local setting = Settings.RegisterAddOnSetting(
-        page,
-        tag .. row.key,
-        row.key,
-        state,
-        type(defaults[row.key]),
-        row.label,
-        defaults[row.key]
-      )
-      local initializer = buildInitializer(page, setting, row)
-      if setting and type(setting.SetValueChangedCallback) == "function" and type(onChange) == "function" then
-        local key = row.key
-        setting:SetValueChangedCallback(function()
-          onChange(key)
-        end)
-      end
-      if row.key == "enabled" then
-        parentInit = initializer
-      elseif
-        parentInit
-        and initializer
-        and type(initializer.SetParentInitializer) == "function"
-        and type(isEnabled) == "function"
-      then
-        -- Disabled, never hidden, while the module is off.
-        pcall(initializer.SetParentInitializer, initializer, parentInit, isEnabled)
-      end
-      if initializer then
-        built = built + 1
+      settings.AddNote(page, row.label, row.tooltip)
+    elseif type(row) == "table" and type(row.key) == "string" then
+      -- Guarded like every other factory in this file: without the
+      -- registration API the row builds nothing, never an error.
+      if type(Settings) == "table" and type(Settings.RegisterAddOnSetting) == "function" then
+        local setting = Settings.RegisterAddOnSetting(
+          page,
+          tag .. row.key,
+          row.key,
+          state,
+          type(defaults[row.key]),
+          row.label,
+          defaults[row.key]
+        )
+        local initializer = buildInitializer(page, setting, row)
+        if setting and type(setting.SetValueChangedCallback) == "function" and type(onChange) == "function" then
+          local key = row.key
+          setting:SetValueChangedCallback(function()
+            onChange(key)
+          end)
+        end
+        if initializer then
+          byKey[row.key] = initializer
+        end
+        if row.key == "enabled" then
+          parentInit = initializer
+        elseif
+          initializer
+          and type(initializer.SetParentInitializer) == "function"
+          and type(isEnabled) == "function"
+        then
+          -- Disabled, never hidden, while the parent is off. A row
+          -- naming a sibling `parent` chains to that row (child rows
+          -- indent under it); the rest chain to the master toggle.
+          local parent = parentInit
+          if type(row.parent) == "string" and byKey[row.parent] then
+            parent = byKey[row.parent]
+          end
+          if parent then
+            pcall(initializer.SetParentInitializer, initializer, parent, isEnabled)
+          end
+        end
+        if initializer then
+          built = built + 1
+        end
       end
     end
   end
@@ -281,7 +303,14 @@ local function toggleLabel(mod)
       return mod.toggle
     end
     if type(mod.title) == "string" and mod.title ~= "" then
-      return "Enable " .. mod.title:lower()
+      -- Sentence case only: lower a first letter a lowercase second
+      -- letter proves is sentence case, so acronym-led titles
+      -- ("XP Bar") keep their capitals.
+      local title = mod.title
+      if title:sub(2, 2):match("%l") then
+        title = title:sub(1, 1):lower() .. title:sub(2)
+      end
+      return "Enable " .. title
     end
   end
   return "Enable module"
@@ -304,12 +333,20 @@ local function buildModuleToggle(page, mod)
   end
   local label = toggleLabel(mod)
   ns.settings.AddNote(page, mod.job or label)
+  -- The tooltip teaches what turning off means, in the module's own
+  -- words when the descriptor carries an `off` line; it never repeats
+  -- the label (Craft, "Settings panels"). The fallback stays
+  -- label-free so a descriptor that forgets still reads sensibly.
+  local tip = "The module stops; everything stays installed"
+  if type(mod.off) == "string" and mod.off ~= "" then
+    tip = mod.off
+  end
   local rows = {
     {
       key = "enabled",
       kind = "checkbox",
       label = label,
-      tooltip = "Turn " .. label .. " off; everything stays, the module just stops",
+      tooltip = tip,
     },
   }
   -- A descriptor may declare rows() beneath the master toggle for

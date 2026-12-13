@@ -667,6 +667,147 @@ do
     nil, nil, nil, nil
 end
 
+-- Settings.lua BuildPage: child rows chain to their named parent,
+-- headers keep their tooltip, and a missing registration API builds
+-- nothing instead of erroring (Craft, "Settings panels")
+do
+  local inits, notes = {}, {}
+  local function recording(kind)
+    return function(_, s, tooltip)
+      local init = { kind = kind, key = s.key, tooltip = tooltip }
+      function init.SetParentInitializer(_, parent)
+        init.parent = parent
+      end
+      inits[#inits + 1] = init
+      return init
+    end
+  end
+  _G.Settings = {
+    RegisterAddOnSetting = function(_, _, key)
+      local s = { key = key }
+      s.SetValueChangedCallback = function() end
+      return s
+    end,
+    CreateCheckbox = recording("checkbox"),
+  }
+  _G.SettingsPanel = {
+    GetLayout = function()
+      return { AddInitializer = function() end }
+    end,
+  }
+  _G.CreateSettingsListSectionHeaderInitializer = function(text, tooltip)
+    notes[#notes + 1] = { text = text, tooltip = tooltip }
+    return text
+  end
+  local ns = loadCore()
+  ns.db = {}
+  local state = ns.config.Section("demo2", { enabled = true, el = true, elHC = false, plain = true })
+  local defaults = { enabled = true, el = true, elHC = false, plain = true }
+  local rows = {
+    { key = "enabled", kind = "checkbox", label = "On", tooltip = "Master" },
+    { kind = "header", label = "Group", tooltip = "Why this group exists" },
+    { key = "el", kind = "checkbox", label = "Element", tooltip = "One element" },
+    { key = "elHC", kind = "checkbox", parent = "el", label = "Hide element in combat", tooltip = "Child" },
+    { key = "plain", kind = "checkbox", label = "Plain", tooltip = "No parent named" },
+  }
+  local built = ns.settings.BuildPage({}, "VocUI_demo2_", state, defaults, rows, function()
+    return state.enabled
+  end, function() end)
+  check("parented page builds every value row", built == 4 and #inits == 4)
+  check("header rows keep their tooltip", #notes == 1 and notes[1].tooltip == "Why this group exists")
+  check(
+    "child rows chain to their named parent, the rest to the master toggle",
+    inits[3].parent == inits[2] and inits[4].parent == inits[1] and inits[2].parent == inits[1]
+  )
+  _G.Settings = {}
+  local ok, builtNone = pcall(ns.settings.BuildPage, {}, "VocUI_demo2_", state, defaults, rows, function()
+    return true
+  end, function() end)
+  check("a missing registration API builds nothing, never an error", ok and builtNone == 0)
+  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
+end
+
+-- Settings.lua Init: the master tooltip teaches what turning off
+-- means and never repeats the label; the fallback label lowercases
+-- sentence case only (Craft, "Settings panels")
+do
+  local toggles = {}
+  _G.Settings = {
+    RegisterVerticalLayoutCategory = function(n)
+      return {
+        name = n,
+        GetID = function()
+          return 7
+        end,
+      }
+    end,
+    RegisterAddOnCategory = function() end,
+    RegisterVerticalLayoutSubcategory = function(parent, n)
+      return { name = n, parent = parent }
+    end,
+    RegisterAddOnSetting = function(_, _, key, _, _, label)
+      local s = { key = key, label = label }
+      s.SetValueChangedCallback = function() end
+      return s
+    end,
+    CreateCheckbox = function(_, setting, tooltip)
+      toggles[#toggles + 1] = { label = setting.label, tip = tooltip }
+      return {}
+    end,
+    CreateElementInitializer = function()
+      return nil
+    end,
+  }
+  _G.SettingsPanel = {
+    GetLayout = function()
+      return { AddInitializer = function() end }
+    end,
+  }
+  _G.CreateSettingsListSectionHeaderInitializer = function(text)
+    return text
+  end
+  local ns = loadCore()
+  ns.db = {}
+  local function demoOpts(name)
+    return function()
+      return ns.config.Section("modules." .. name, { enabled = true })
+    end
+  end
+  ns.modules.Register({
+    name = "taught",
+    title = "Taught",
+    toggle = "Taught Toggle",
+    job = "taught job",
+    off = "Taught things stop happening",
+    section = "Action Bars",
+    init = function() end,
+    opts = demoOpts("taught"),
+    defaults = { enabled = true },
+    RowChanged = function() end,
+  })
+  ns.modules.Register({
+    name = "plain",
+    title = "XP Bar",
+    job = "plain job",
+    section = "Leveling",
+    init = function() end,
+    opts = demoOpts("plain"),
+    defaults = { enabled = true },
+    RowChanged = function() end,
+  })
+  ns.settings.Init()
+  check(
+    "the master tooltip teaches the off consequence",
+    toggles[1] ~= nil and toggles[1].tip == "Taught things stop happening"
+  )
+  check(
+    "the fallback tooltip never repeats the label",
+    toggles[2] ~= nil and toggles[2].tip:find(toggles[2].label, 1, true) == nil
+  )
+  check("the fallback label keeps acronym capitals", toggles[2] ~= nil and toggles[2].label == "Enable XP Bar")
+  _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer = nil, nil, nil
+end
+
 -- Settings.lua Init: an unavailable module adds no toggle
 do
   local labels, subcats = {}, {}
