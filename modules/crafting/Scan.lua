@@ -169,6 +169,15 @@ function Scan.tipFor(recipeID)
   lines[#lines + 1] = string.format("Vendor: craft %d", decision.count)
   for _, item in ipairs(decision.buy) do
     lines[#lines + 1] = string.format("Buy %dx %s", item.need, Scan.itemName(item.id))
+    -- Guest price beside the buy line, only when Auctionator has
+    -- one: an absent or unscanned guest adds nothing at all.
+    if type(ns.inventory) == "table" and type(ns.inventory.AuctionPriceByItemID) == "function" then
+      local okPrice, price = pcall(ns.inventory.AuctionPriceByItemID, item.id)
+      local text = okPrice and ns.inventory.PriceLine(price) or nil
+      if text ~= nil then
+        lines[#lines + 1] = string.format("AH: %s each (Auctionator)", text)
+      end
+    end
   end
   return lines
 end

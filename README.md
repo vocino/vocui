@@ -97,7 +97,7 @@ Each new module lands with its row in this table.
 | Interface | `16001` (see [VocUI.toc](VocUI.toc)) |
 | Lua | 5.1; headless tests also pass on 5.4 |
 | Dependencies | None |
-| Integrations | Baganator, Journalator, Syndicator as soft guests, never requirements; live status on the VocUI settings page |
+| Integrations | !KalielsTracker, Auctionator, Baganator, Journalator, Syndicator as soft guests, never requirements; live status on the VocUI settings page |
 | SavedVariables | `VocUIDB`, state under `VocUIDB.modules.<id>` only |
 | Retail | Not designed for, tested on, or constrained by retail |
 

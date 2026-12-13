@@ -368,7 +368,10 @@ do
   for _, name in ipairs(ns.guests.KNOWN) do
     names[#names + 1] = name
   end
-  check("known guests are the bag suite", table.concat(names, ",") == "Baganator,Journalator,Syndicator")
+  check(
+    "known guests are the audited suite",
+    table.concat(names, ",") == "!KalielsTracker,Auctionator,Baganator,Journalator,Syndicator"
+  )
   check("no addon API reads as not loaded", ns.guests.Status("Syndicator") == "not loaded")
   check("inactive without the addon API", ns.guests.IsActive("Syndicator") == false)
   check(
@@ -418,9 +421,11 @@ do
   )
   check(
     "report lists every guest with live status",
-    printed[2] == "  Baganator: not loaded"
-      and printed[3] == "  Journalator: not loaded"
-      and printed[4] == "  Syndicator: Active"
+    printed[2] == "  !KalielsTracker: not loaded"
+      and printed[3] == "  Auctionator: not loaded"
+      and printed[4] == "  Baganator: not loaded"
+      and printed[5] == "  Journalator: not loaded"
+      and printed[6] == "  Syndicator: Active"
   )
   _G.C_AddOns = nil
 end
@@ -493,17 +498,19 @@ do
   check("integrations header teaches the policy", headers[2].tooltip ~= nil)
   check(
     "guest states read as quiet rows on the sized status template",
-    #rows == 4
+    #rows == 6
       and rows[1].template == "VocUIStatusRowTemplate"
-      and rows[1].name == "Baganator: not loaded"
-      and rows[2].name == "Journalator: not loaded"
-      and rows[3].name == "Syndicator: Active"
+      and rows[1].name == "!KalielsTracker: not loaded"
+      and rows[2].name == "Auctionator: not loaded"
+      and rows[3].name == "Baganator: not loaded"
+      and rows[4].name == "Journalator: not loaded"
+      and rows[5].name == "Syndicator: Active"
   )
   check(
     "rows hover with what the state means",
-    rows[1].tooltip == "Not loaded this session" and rows[3].tooltip == "Loaded and read by a VocUI module this session"
+    rows[1].tooltip == "Not loaded this session" and rows[5].tooltip == "Loaded and read by a VocUI module this session"
   )
-  check("slash hint closes the page as a quiet row", rows[4].name == "More on the slash line: /vui help")
+  check("slash hint closes the page as a quiet row", rows[6].name == "More on the slash line: /vui help")
   _G.Settings, _G.SettingsPanel, _G.CreateSettingsListSectionHeaderInitializer, _G.C_AddOns = nil, nil, nil, nil
 end
 
@@ -918,7 +925,7 @@ do
   end)
   check(
     "guests reports status on slash, never opening",
-    opened == 3 and #guestsOut == 1 + #ns.guests.KNOWN and guestsOut[2] == "  Baganator: not loaded"
+    opened == 3 and #guestsOut == 1 + #ns.guests.KNOWN and guestsOut[2] == "  !KalielsTracker: not loaded"
   )
 end
 
@@ -1434,6 +1441,30 @@ do
   check("profession spell carries through", info ~= nil and info.spellID == 33388 and info.texture == 136241)
   check("missing profession reads nil", ns.drawer.live.prof(2) == nil)
   _G.GetProfessions, _G.GetProfessionInfo, _G.C_SpellBook = nil, nil, nil
+end
+
+-- Drawer Scan.auctionLine: guest price only when Auctionator has one
+do
+  local ns = loadDrawer()
+  local item = { actionType = "item", id = 4540 }
+  check("no guest reads no drawer price", ns.drawer.Scan.auctionLine(item) == nil)
+  check("spells read no drawer price", ns.drawer.Scan.auctionLine({ actionType = "spell", id = 133 }) == nil)
+  _G.Auctionator = {
+    API = {
+      v1 = {
+        GetAuctionPriceByItemID = function(_, id)
+          if id == 4540 then
+            return 10000
+          end
+          return nil
+        end,
+      },
+    },
+  }
+  check("a priced item reads its AH line", ns.drawer.Scan.auctionLine(item) == "AH: 1g 0s 0c (Auctionator)")
+  check("an unpriced item stays silent", ns.drawer.Scan.auctionLine({ actionType = "item", id = 99999 }) == nil)
+  _G.Auctionator = nil
+  check("without the guest the line disappears", ns.drawer.Scan.auctionLine(item) == nil)
 end
 
 -- Drawer editor: safe with no macro frame, hooks where it can
@@ -2131,6 +2162,62 @@ do
   }
   check("odd shapes answer no links", ns.inventory.BagLinks() == nil)
   _G.Syndicator = nil
+end
+
+-- Inventory.lua: Auctionator documented v1 prices, graceful nil
+do
+  local ns = loadCore()
+  check("no Auctionator answers no price", ns.inventory.AuctionPriceByItemID(13446) == nil)
+  check("no Auctionator answers no link price", ns.inventory.AuctionPriceByItemLink("item:13446") == nil)
+  check("price line rejects junk", ns.inventory.PriceLine(nil) == nil and ns.inventory.PriceLine(0) == nil)
+  check("price line formats copper", ns.inventory.PriceLine(56) == "56c")
+  check("price line formats silver", ns.inventory.PriceLine(3456) == "34s 56c")
+  check("price line formats gold", ns.inventory.PriceLine(123456) == "12g 34s 56c")
+  local seenCaller = nil
+  _G.Auctionator = {
+    API = {
+      v1 = {
+        GetAuctionPriceByItemID = function(caller, id)
+          seenCaller = caller
+          if id == 13446 then
+            return 123456
+          end
+          return nil
+        end,
+        GetAuctionPriceByItemLink = function(caller, link)
+          seenCaller = caller
+          if type(link) == "string" and link:find("13446", 1, true) then
+            return 500
+          end
+          return nil
+        end,
+      },
+    },
+  }
+  _G.C_AddOns = {
+    IsAddOnLoaded = function(name)
+      return name == "Auctionator"
+    end,
+  }
+  check("auction price by id answers copper", ns.inventory.AuctionPriceByItemID(13446) == 123456)
+  check("auction price uses the VocUI caller id", seenCaller == "VocUI")
+  check("auction price by link answers copper", ns.inventory.AuctionPriceByItemLink("item:13446") == 500)
+  check("unscanned item answers no price", ns.inventory.AuctionPriceByItemID(99999) == nil)
+  check("junk ids answer no price", ns.inventory.AuctionPriceByItemID("13446") == nil)
+  check("a priced read marks Auctionator used", ns.guests.Status("Auctionator") == "Active")
+  _G.Auctionator = {
+    API = {
+      v1 = {
+        GetAuctionPriceByItemID = function()
+          error("boom")
+        end,
+      },
+    },
+  }
+  check("a throwing Auctionator answers no price", ns.inventory.AuctionPriceByItemID(13446) == nil)
+  _G.Auctionator = { API = {} }
+  check("a shapeless Auctionator answers no price", ns.inventory.AuctionPriceByItemID(13446) == nil)
+  _G.Auctionator, _G.C_AddOns = nil, nil
 end
 
 -- Consumables Scan.counts: settled cache first, Blizzard fallback
@@ -4559,6 +4646,29 @@ do -- decideFor: the cooking scenario end to end
   check("three spices read three plus two", partial ~= nil and partial.text == " [3+2] ")
   local quiet = ns.crafting.Scan.tipFor(99999)
   check("an unknown recipe stays quiet", quiet == nil)
+  _G.Auctionator = {
+    API = {
+      v1 = {
+        GetAuctionPriceByItemID = function(_, id)
+          if id == SPICE then
+            return 250
+          end
+          return nil
+        end,
+      },
+    },
+  }
+  local priced = ns.crafting.Scan.tipFor(STEAK)
+  check(
+    "the hover adds the guest price beside the buy line",
+    priced ~= nil and priced[3] == "AH: 2s 50c each (Auctionator)"
+  )
+  _G.Auctionator = nil
+  local unpriced = ns.crafting.Scan.tipFor(STEAK)
+  check(
+    "without the guest the hover stays as before",
+    unpriced ~= nil and #unpriced == 2 and unpriced[2] == "Buy 2x Hot Spices"
+  )
   _G.C_TradeSkillUI, _G.C_Item = nil, nil
   ns.db = nil
 end
@@ -5039,6 +5149,68 @@ do -- conceal frame apply with fake Blizzard frames
   _G.PlayerFrame, _G.MinimapCluster, _G.PlayerCastingBarFrame, _G.MainActionBar, _G.SpellFlyout =
     nil, nil, nil, nil, nil
   _G.InCombatLockdown, _G.UnitAffectingCombat, _G.UnitExists = nil, nil, nil
+  ns.db = nil
+end
+
+do -- conceal objective tracker: guest KTF frame wins when present
+  local ns = loadConceal()
+  ns.db = {}
+  local function fakeFrame()
+    local f = { alpha = 1, shown = true, scripts = {} }
+    function f:SetAlpha(a)
+      self.alpha = a
+    end
+    function f:GetAlpha()
+      return self.alpha
+    end
+    function f:Show()
+      self.shown = true
+    end
+    function f:Hide()
+      self.shown = false
+    end
+    function f:IsShown()
+      return self.shown
+    end
+    function f:HookScript(script, fn)
+      self.scripts[script] = fn
+    end
+    return f
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.UnitExists = function()
+    return false
+  end
+  _G.C_AddOns = {
+    IsAddOnLoaded = function(name)
+      return name == "!KalielsTracker"
+    end,
+  }
+  local o = ns.conceal.opts()
+  o.fadeIn, o.fadeOut = 0, 0
+  o.opacity = 35
+  -- No guest and no Blizzard tracker: the row resolves to nothing.
+  ns.conceal.init()
+  ns.conceal.Scan.resolveAll()
+  check("conceal objective stays unresolved without any tracker", _G.ObjectiveTrackerFrame == nil)
+  -- Guest present: KTF fades, and the read marks the guest used.
+  _G.KalielsTracker = {}
+  _G.KTF = fakeFrame()
+  ns.conceal.Scan.resolveAll()
+  ns.conceal.Scan.applyAll()
+  check("conceal fades the guest tracker frame", _G.KTF.alpha == 0.35)
+  check("conceal marks the tracker guest used", ns.guests.Status("!KalielsTracker") == "Active")
+  -- Guest gone again: the Blizzard frame is the fallback as before.
+  _G.KalielsTracker = nil
+  _G.KTF = nil
+  _G.ObjectiveTrackerFrame = fakeFrame()
+  ns.conceal.Scan.resolveAll()
+  ns.conceal.Scan.applyAll()
+  check("conceal falls back to the Blizzard tracker", _G.ObjectiveTrackerFrame.alpha == 0.35)
+  _G.ObjectiveTrackerFrame = nil
+  _G.InCombatLockdown, _G.UnitExists, _G.C_AddOns = nil, nil, nil
   ns.db = nil
 end
 

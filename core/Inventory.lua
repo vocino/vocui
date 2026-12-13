@@ -105,6 +105,83 @@ function inventory.Counts()
   return counts
 end
 
+-- Guest prices from Auctionator: its documented v1 API is the only
+-- sanctioned read (Auctionator.API.v1.GetAuctionPriceByItemID and
+-- GetAuctionPriceByItemLink, each taking a callerID string first).
+-- Every read is presence-gated and pcall-guarded with caller "VocUI";
+-- an absent, unscanned, or broken guest answers nil so the caller
+-- simply omits the price line. Nothing here writes to Auctionator,
+-- and no shopping-list or search API is ever called.
+local function auctionApi()
+  if type(Auctionator) ~= "table" then
+    return nil
+  end
+  if type(Auctionator.API) ~= "table" or type(Auctionator.API.v1) ~= "table" then
+    return nil
+  end
+  return Auctionator.API.v1
+end
+
+local function auctionPrice(fn, arg)
+  if type(fn) ~= "function" then
+    return nil
+  end
+  local ok, price = pcall(fn, "VocUI", arg)
+  if not ok or type(price) ~= "number" or price <= 0 then
+    return nil
+  end
+  if type(ns.guests) == "table" and type(ns.guests.MarkUsed) == "function" then
+    pcall(ns.guests.MarkUsed, "Auctionator")
+  end
+  return price
+end
+
+-- Auction price in copper for one item id, or nil when Auctionator
+-- cannot answer.
+function inventory.AuctionPriceByItemID(id)
+  if type(id) ~= "number" then
+    return nil
+  end
+  local a = auctionApi()
+  if not a then
+    return nil
+  end
+  return auctionPrice(a.GetAuctionPriceByItemID, id)
+end
+
+-- Auction price in copper for one item link, or nil when
+-- Auctionator cannot answer.
+function inventory.AuctionPriceByItemLink(link)
+  if type(link) ~= "string" or link == "" then
+    return nil
+  end
+  local a = auctionApi()
+  if not a then
+    return nil
+  end
+  return auctionPrice(a.GetAuctionPriceByItemLink, link)
+end
+
+-- One copper price as a short money line, or nil when there is no
+-- price to show. The one money formatter (Principles #11): every
+-- guest-price surface shares it instead of formatting its own.
+function inventory.PriceLine(copper)
+  if type(copper) ~= "number" or copper <= 0 then
+    return nil
+  end
+  local total = math.floor(copper)
+  local gold = math.floor(total / 10000)
+  local silver = math.floor((total % 10000) / 100)
+  local rest = total % 100
+  if gold > 0 then
+    return string.format("%dg %ds %dc", gold, silver, rest)
+  end
+  if silver > 0 then
+    return string.format("%ds %dc", silver, rest)
+  end
+  return string.format("%dc", rest)
+end
+
 -- One merchant row's spendable facts, either API shape: the
 -- namespaced MerchantItemInfo table first (the only read Forever's
 -- own merchant frame uses), the bare positional returns where a

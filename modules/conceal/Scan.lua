@@ -97,6 +97,22 @@ local function usable(candidate)
 end
 
 local function resolveFrame(def)
+  -- Guest frame first where a guest replaces the Blizzard frame
+  -- (the objective tracker's KTF): presence-gated on the guest
+  -- global, opacity only, never the guest's own show/hide API, so
+  -- its visibility rules keep owning the frame. Absent or broken
+  -- guests fall through to the Blizzard name exactly as before.
+  if type(def.guestName) == "string" and type(def.guestGlobal) == "string" and type(def.guestAddon) == "string" then
+    if _G[def.guestGlobal] ~= nil then
+      local guest = _G[def.guestName]
+      if usable(guest) then
+        if type(ns.guests) == "table" and type(ns.guests.MarkUsed) == "function" then
+          pcall(ns.guests.MarkUsed, def.guestAddon)
+        end
+        return guest
+      end
+    end
+  end
   local candidate = _G[def.globalName]
   if not usable(candidate) then
     return nil

@@ -161,6 +161,27 @@ function drawer.CooldownInfo(action)
   return nil
 end
 
+-- Guest price line for one item action, or nil when there is no
+-- price to show: Auctionator absent, unscanned, or broken adds
+-- nothing to the tooltip at all.
+function scan.auctionLine(action)
+  if type(action) ~= "table" or action.actionType ~= "item" or type(action.id) ~= "number" then
+    return nil
+  end
+  if type(ns.inventory) ~= "table" or type(ns.inventory.AuctionPriceByItemID) ~= "function" then
+    return nil
+  end
+  local okPrice, price = pcall(ns.inventory.AuctionPriceByItemID, action.id)
+  if not okPrice then
+    return nil
+  end
+  local text = ns.inventory.PriceLine(price)
+  if text == nil then
+    return nil
+  end
+  return "AH: " .. text .. " (Auctionator)"
+end
+
 function drawer.ItemCount(action)
   if type(action) ~= "table" or action.actionType ~= "item" or type(action.id) ~= "number" then
     return nil
@@ -417,6 +438,10 @@ hookTooltip = function()
         else
           tooltip:AddLine(action.tooltipLineText, 0.6, 0.6, 0.6)
         end
+      end
+      local priceLine = scan.auctionLine(action)
+      if priceLine ~= nil then
+        tooltip:AddLine(priceLine, 0.5, 0.5, 0.5)
       end
     end
     tooltip:Show()

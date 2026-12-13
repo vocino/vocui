@@ -60,6 +60,7 @@ read_globals = {
   "ProfessionsRecipeListRecipeMixin",
   "C_AddOns",
   "Syndicator", -- soft guest: presence-gated at every call, verified live in game
+  "Auctionator", -- soft guest: documented v1 price API, presence-gated and pcall-guarded at every call
   "C_EventUtils",
   "C_Map",
   "C_MerchantFrame", -- ammo merchant info (namespaced table form, forever Mainline)

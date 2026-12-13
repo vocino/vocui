@@ -8,6 +8,8 @@ ns.guests = guests
 -- that is absent or broken is silence, never an error. A name joins
 -- KNOWN only with the module that reads it, in the same change.
 guests.KNOWN = {
+  "!KalielsTracker",
+  "Auctionator",
   "Baganator",
   "Journalator",
   "Syndicator",

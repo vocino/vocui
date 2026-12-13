@@ -279,6 +279,14 @@ conceal.ELEMENTS = {
     group = "Extra",
     kind = "frame",
     globalName = "ObjectiveTrackerFrame",
+    -- When !KalielsTracker is loaded it replaces the Blizzard
+    -- tracker with its own KTF frame, so the Blizzard name resolves
+    -- to nothing and this row would silently do nothing. Scan
+    -- prefers the guest frame when the guest is present (guests,
+    -- not dependencies: absent means the Blizzard frame as before).
+    guestName = "KTF",
+    guestGlobal = "KalielsTracker",
+    guestAddon = "!KalielsTracker",
   },
   {
     id = "social",
