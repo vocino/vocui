@@ -200,18 +200,71 @@ function Scan.scanMerchant()
   return stock
 end
 
+-- The character's level, or nil when unreadable. A secret or
+-- missing read is not a decision, so the caller buys ungated
+-- instead of guessing.
+function Scan.playerLevel()
+  if type(UnitLevel) ~= "function" then
+    return nil
+  end
+  local ok, level = pcall(UnitLevel, "player")
+  if not ok or type(level) ~= "number" or level < 1 then
+    return nil
+  end
+  if canaccessvalue and not canaccessvalue(level) then
+    return nil
+  end
+  return level
+end
+
+-- The floor one family must meet at a level: the highest required
+-- level the character can use among its regular-vendor tiers.
+-- Thorium never sets it (see Data.NON_VENDOR), so a level-52
+-- hunter still buys jagged arrows at a regular vendor.
+local function vendorFloor(family, level)
+  local floor = nil
+  local list = Data[family]
+  if type(list) ~= "table" then
+    return nil
+  end
+  for _, id in ipairs(list) do
+    local req = Data.REQ_LEVEL[id]
+    if not Data.NON_VENDOR[id] and type(req) == "number" and req <= level then
+      if floor == nil or req > floor then
+        floor = req
+      end
+    end
+  end
+  return floor
+end
+
 -- The purchase: the best known id of the winning family. Weapon
 -- match first, owned stock second, arrows when nothing decides.
--- Pure: the caller gathers stock, ownership, and the weapon hint.
-function Scan.choose(stock, ownedArrows, ownedBullets, subtype)
+-- At a known level, an id the character cannot use yet never
+-- buys, and a family whose best stocked tier sits below the best
+-- vendor tier the level can use buys nothing at all: a vendor
+-- that only sells rough arrows does not fill a quiver that could
+-- hold jagged. Pure: the caller gathers stock, ownership, the
+-- weapon hint, and the level.
+function Scan.choose(stock, ownedArrows, ownedBullets, subtype, playerLevel)
+  local gated = type(playerLevel) == "number" and playerLevel >= 1
   local best = {}
   for _, family in ipairs({ "arrows", "bullets" }) do
     local list = Data[family]
     if type(list) == "table" then
       for _, id in ipairs(list) do
-        if stock[id] then
+        local req = Data.REQ_LEVEL[id]
+        local usable = not gated or type(req) ~= "number" or req <= playerLevel
+        if stock[id] and usable then
           best[family] = id
           break
+        end
+      end
+      if gated and best[family] ~= nil then
+        local floor = vendorFloor(family, playerLevel)
+        local req = Data.REQ_LEVEL[best[family]]
+        if floor ~= nil and type(req) == "number" and req < floor then
+          best[family] = nil
         end
       end
     end
@@ -398,12 +451,20 @@ function Scan.refresh(manual)
     return false
   end
   local stock = Scan.scanMerchant()
-  local pick = Scan.choose(stock, Scan.ownedFamily("arrows"), Scan.ownedFamily("bullets"), Scan.weaponSubtype())
+  local pick = Scan.choose(
+    stock,
+    Scan.ownedFamily("arrows"),
+    Scan.ownedFamily("bullets"),
+    Scan.weaponSubtype(),
+    Scan.playerLevel()
+  )
   if pick == nil then
     if manual then
       local missing = Scan.missingMerchantAPI()
       if #missing > 0 then
         ns.say("missing merchant API: " .. table.concat(missing, ", "))
+      elseif next(stock) ~= nil then
+        ns.say("no level-appropriate arrows or bullets at this vendor")
       else
         ns.say("no arrows or bullets at this vendor")
       end

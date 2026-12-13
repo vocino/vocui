@@ -3035,6 +3035,20 @@ do -- data: priority lists strongest first, one gold stays home
   )
   check("ranged slot and gold floor are set", Data.RANGED_SLOT == 18 and Data.GOLD_FLOOR == 10000)
   check(
+    "required levels follow the shared ladder",
+    Data.REQ_LEVEL[18042] == 52
+      and Data.REQ_LEVEL[11285] == 40
+      and Data.REQ_LEVEL[3030] == 25
+      and Data.REQ_LEVEL[2515] == 10
+      and Data.REQ_LEVEL[2512] == 1
+      and Data.REQ_LEVEL[15997] == 52
+      and Data.REQ_LEVEL[11284] == 40
+      and Data.REQ_LEVEL[3033] == 25
+      and Data.REQ_LEVEL[2519] == 10
+      and Data.REQ_LEVEL[2516] == 1
+  )
+  check("thorium tiers never set the vendor floor", Data.NON_VENDOR[18042] == true and Data.NON_VENDOR[15997] == true)
+  check(
     "subtype maps split the families",
     Data.ARROW_SUBTYPES.Bows == true
       and Data.ARROW_SUBTYPES.Crossbows == true
@@ -3085,6 +3099,44 @@ do -- choice: weapon first, owned stock second, arrows by default
   local gunOnly = ns.ammo.Scan.choose({ [15997] = stock[15997] }, 0, 0, "Bows")
   check("a bow takes bullets when no arrows are stocked", gunOnly and gunOnly.id == 15997)
   check("an empty vendor picks nothing", ns.ammo.Scan.choose({}, 0, 0, "Bows") == nil)
+  ns.db = nil
+end
+
+do -- level gate: never below the best vendor tier the level can use
+  local ns = loadAmmo()
+  local entry = { index = 1, price = 100, stackCount = 200, numAvailable = -1 }
+  local roughOnly = { [2512] = entry }
+  check("a level-40 bow buys no rough arrows", ns.ammo.Scan.choose(roughOnly, 0, 0, "Bows", 40) == nil)
+  check("a level-40 gun buys no light shot", ns.ammo.Scan.choose({ [2516] = entry }, 0, 0, "Guns", 40) == nil)
+  check("a level-25 bow buys no sharp arrows", ns.ammo.Scan.choose({ [2515] = entry }, 0, 0, "Bows", 25) == nil)
+  check("a level-10 bow buys no rough arrows", ns.ammo.Scan.choose(roughOnly, 0, 0, "Bows", 10) == nil)
+  local razor = ns.ammo.Scan.choose({ [3030] = entry, [2512] = entry }, 0, 0, "Bows", 25)
+  check("a level-25 bow buys razor at its floor", razor and razor.id == 3030)
+  local roughLow = ns.ammo.Scan.choose(roughOnly, 0, 0, "Bows", 5)
+  check("a level-5 bow still buys rough arrows", roughLow and roughLow.id == 2512)
+  local jaggedHigh = ns.ammo.Scan.choose({ [11285] = entry }, 0, 0, "Bows", 60)
+  check("a level-60 bow still buys jagged at a regular vendor", jaggedHigh and jaggedHigh.id == 11285)
+  local slugsHigh = ns.ammo.Scan.choose({ [11284] = entry }, 0, 0, "Guns", 60)
+  check("a level-60 gun still buys accurate slugs", slugsHigh and slugsHigh.id == 11284)
+  local thorium = ns.ammo.Scan.choose({ [18042] = entry, [11285] = entry }, 0, 0, "Bows", 60)
+  check("thorium still wins when a vendor sells it", thorium and thorium.id == 18042)
+  local tooYoung = ns.ammo.Scan.choose({ [18042] = entry, [2512] = entry }, 0, 0, "Bows", 5)
+  check("a tier above the level is skipped for a usable one", tooYoung and tooYoung.id == 2512)
+  check("only an unusable tier picks nothing", ns.ammo.Scan.choose({ [11285] = entry }, 0, 0, "Bows", 5) == nil)
+  local crossFamily = ns.ammo.Scan.choose({ [2512] = entry, [11284] = entry }, 0, 0, "Bows", 40)
+  check("a gated arrow family falls through to stocked bullets", crossFamily and crossFamily.id == 11284)
+  local ungated = ns.ammo.Scan.choose(roughOnly, 0, 0, "Bows", nil)
+  check("an unknown level buys ungated", ungated and ungated.id == 2512)
+  _G.UnitLevel = function()
+    return 40
+  end
+  check("the level reads off the player", ns.ammo.Scan.playerLevel() == 40)
+  _G.UnitLevel = function()
+    error("closed")
+  end
+  check("a failing level read is unknown", ns.ammo.Scan.playerLevel() == nil)
+  _G.UnitLevel = nil
+  check("a missing level API is unknown", ns.ammo.Scan.playerLevel() == nil)
   ns.db = nil
 end
 
@@ -3422,6 +3474,79 @@ do -- regression: a vendor selling only jagged arrows fills a half-empty quiver
   )
   check("the visit announces six stacks of 200", said[1]:find("bought 1200 arrows", 1, true) ~= nil)
   _G.UnitClass, _G.InCombatLockdown = nil, nil
+  _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil, nil
+  _G.C_Item, _G.GetInventoryItemID = nil, nil
+  _G.NUM_BAG_SLOTS, _G.C_Container, _G.GetMoney = nil, nil, nil
+  _G.BuyMerchantItem = nil
+  ns.db = nil
+end
+
+do -- level gate at the vendor: rough-only stock buys nothing at level 40
+  local ns = loadAmmo()
+  ns.db = { modules = { ammo = { enabled = true } } }
+  _G.UnitClass = function()
+    return "Hunter", "HUNTER"
+  end
+  _G.UnitLevel = function()
+    return 40
+  end
+  _G.InCombatLockdown = function()
+    return false
+  end
+  _G.GetMerchantNumItems = function()
+    return 1
+  end
+  _G.GetMerchantItemID = function()
+    return 2512
+  end
+  _G.GetMerchantItemInfo = function()
+    return "Rough Arrow", 13243, 30, 200, -1, true, true, false, nil
+  end
+  _G.C_Item = {
+    GetItemCount = function()
+      return 0
+    end,
+    GetItemInfo = function(id)
+      if id == 1234 then
+        return "Bow", "link", 2, 10, 1, "Weapon", "Bows", 1
+      end
+      return "Quiver", "link", 1, 8, 1, "Container", "Quiver", 8, "INVTYPE_BAG", 1, 100, 11, 2
+    end,
+  }
+  _G.GetInventoryItemID = function(unit, slot)
+    if unit == "player" and slot == 18 then
+      return 1234
+    end
+    return 5000
+  end
+  _G.NUM_BAG_SLOTS = 1
+  _G.C_Container = {
+    ContainerIDToInventoryID = function()
+      return 20
+    end,
+    GetContainerNumFreeSlots = function()
+      return 3
+    end,
+  }
+  _G.GetMoney = function()
+    return 1000000
+  end
+  local bought = {}
+  _G.BuyMerchantItem = function(index, stacks)
+    bought[#bought + 1] = { index = index, stacks = stacks }
+  end
+  local quiet = capturePrint(function()
+    ns.ammo.Scan.refresh(false)
+  end)
+  check("a rough-only vendor buys nothing at level 40", #bought == 0 and #quiet == 0)
+  local manual = capturePrint(function()
+    ns.ammo.Scan.refresh(true)
+  end)
+  check(
+    "a manual fill names the level gate",
+    #manual == 1 and manual[1]:find("no level-appropriate arrows or bullets", 1, true) ~= nil
+  )
+  _G.UnitClass, _G.UnitLevel, _G.InCombatLockdown = nil, nil, nil
   _G.GetMerchantNumItems, _G.GetMerchantItemID, _G.GetMerchantItemInfo = nil, nil, nil
   _G.C_Item, _G.GetInventoryItemID = nil, nil
   _G.NUM_BAG_SLOTS, _G.C_Container, _G.GetMoney = nil, nil, nil

@@ -5,7 +5,9 @@ ns.ammo = ammo
 -- Ammo: the hunter's quiver stays full without a thought. When a
 -- vendor window opens, the module buys the highest-priority
 -- projectile that vendor sells for gold -- arrows for bows and
--- crossbows, bullets for guns -- filling the free quiver or ammo
+-- crossbows, bullets for guns -- but never a tier below the best
+-- the hunter's level can use from a regular vendor, and never a
+-- tier the hunter cannot use yet -- filling the free quiver or ammo
 -- pouch capacity (empty slots take full stacks, partial stacks top
 -- up), keeping the last gold untouched. General bags never
 -- count, so they never fill with ammo. The master toggle lives on the Gear

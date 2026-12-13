@@ -31,6 +31,33 @@ Data.bullets = {
   2516, -- lightShot
 }
 
+-- Required level per id, Forever client data (build 71346): both
+-- families share the 1, 10, 25, 40, 52 ladder. The buy engine
+-- refuses a vendor tier below the best tier the character's level
+-- can use, so a starting-zone vendor never fills a grown hunter's
+-- quiver with rough arrows.
+Data.REQ_LEVEL = {
+  [18042] = 52,
+  [11285] = 40,
+  [3030] = 25,
+  [2515] = 10,
+  [2512] = 1,
+  [15997] = 52,
+  [11284] = 40,
+  [3033] = 25,
+  [2519] = 10,
+  [2516] = 1,
+}
+
+-- Thorium tiers are crafted or exchanged, never stocked for gold
+-- by a regular vendor (jagged arrows and accurate slugs, level 40,
+-- are the regular-vendor top). They still buy when a vendor sells
+-- them, but they never set the floor a vendor must meet.
+Data.NON_VENDOR = {
+  [18042] = true,
+  [15997] = true,
+}
+
 -- Wanted lookups: id to family, built once from the lists above.
 Data.WANTED = {}
 for _, id in ipairs(Data.arrows) do
