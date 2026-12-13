@@ -5,42 +5,58 @@ spelunker.Data = Data
 
 -- The name bridge: Looking For Group dungeon name -> the Master
 -- Spelunker criteria that dungeon covers. Names on the left are
--- LFGDungeons display names on Forever 1.60.1 (71346); names on the
--- right are achievement 62033 criteria strings, read live in game
--- through GetAchievementCriteriaInfo (the client database, so no
--- string here is trusted until it matches a live criteria string).
--- Only 10 of 17 criteria share their LFG string; the rest differ
--- and are spelled out here, never guessed at run time.
+-- the names the client actually shows, confirmed on the live
+-- Forever client (1.60.1, 71346): the listing window reads
+-- activity shortNames, the queue list reads LFG dungeon names,
+-- and the two do not always agree, so both spellings are keyed
+-- where they differ. Names on the right are achievement 62033
+-- criteria strings, read live in game through
+-- GetAchievementCriteriaInfo (the client database, so no string
+-- here is trusted until it matches a live criteria string).
+-- Only 10 of 17 criteria share their list string; the rest
+-- differ and are spelled out here, never guessed at run time.
 Data.MAP = {
   ["Razorfen Downs"] = { "Razorfen Downs" },
   ["Uldaman"] = { "Uldaman" },
-  -- LFG drops one r; the criteria keeps both.
+  -- One list drops an r; the criteria keeps both. Both keyed.
   ["Zul'Farak"] = { "Zul'Farrak" },
+  ["Zul'Farrak"] = { "Zul'Farrak" },
   ["Maraudon"] = { "Maraudon" },
   ["Alcaz Prison"] = { "Alcaz Prison" },
-  -- The LFG short name is the criteria's full name nowhere else.
+  -- The short name is the criteria's full name nowhere else.
   ["Sunken Temple"] = { "The Temple of Atal'Hakkar" },
+  ["The Temple of Atal'Hakkar"] = { "The Temple of Atal'Hakkar" },
   ["Blackrock Depths"] = { "Blackrock Depths" },
   ["Blackmaw Hold"] = { "Blackmaw Hold" },
   ["Lower Blackrock Spire"] = { "Lower Blackrock Spire" },
   ["Upper Blackrock Spire"] = { "Upper Blackrock Spire" },
   ["Scholomance"] = { "Scholomance" },
-  -- One LFG row covers both wings, so the row is complete only
-  -- when both criteria are. The (Main Gate) and (Service Gate)
-  -- spellings the guides use exist in neither Forever table.
+  -- The listing window splits the wings into their own rows,
+  -- each crediting its own criteria (live client spellings);
+  -- the queue list's single row covers both and waits for both.
   ["Stratholme"] = { "Stratholme: Live", "Stratholme: Dead" },
-  -- LFG separates with a hyphen; the criteria with a colon.
+  ["Stratholme (Main Gate)"] = { "Stratholme: Live" },
+  ["Stratholme (Service Gate)"] = { "Stratholme: Dead" },
+  -- One list separates with a hyphen, the other brackets the
+  -- wing; the criteria use a colon. Every form is keyed.
   ["Dire Maul - East"] = { "Dire Maul: East" },
   ["Dire Maul - North"] = { "Dire Maul: North" },
   ["Dire Maul - West"] = { "Dire Maul: West" },
+  ["Dire Maul (East)"] = { "Dire Maul: East" },
+  ["Dire Maul (North)"] = { "Dire Maul: North" },
+  ["Dire Maul (West)"] = { "Dire Maul: West" },
   ["The Shaper's Terrace"] = { "The Shaper's Terrace" },
 }
 
--- Every criteria name the map can credit, in map order.
+-- Every distinct criteria name the map can credit, sorted.
 Data.CRITERIA = {}
+local seen = {}
 for _, criteria in pairs(Data.MAP) do
   for _, name in ipairs(criteria) do
-    Data.CRITERIA[#Data.CRITERIA + 1] = name
+    if not seen[name] then
+      seen[name] = true
+      Data.CRITERIA[#Data.CRITERIA + 1] = name
+    end
   end
 end
 table.sort(Data.CRITERIA)

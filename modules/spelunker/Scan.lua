@@ -17,7 +17,7 @@ spelunker.Scan = Scan
 Scan.ACHIEVEMENT_ID = 62033
 
 local frame = nil
-local hooked = false
+local hooked = {}
 local done = {}
 
 local function validEvent(event)
@@ -65,9 +65,10 @@ function Scan.completed()
   return done
 end
 
--- The display name for one row: the setter has already written it
--- into the row's name string by the time the hook runs.
-local function rowName(button, dungeonID)
+-- The display name for one queue-list row: the setter has
+-- already written it into the row's name string by the time the
+-- hook runs.
+local function queueRowName(button, dungeonID)
   local label = type(button) == "table" and button.instanceName or nil
   if type(label) == "table" and type(label.GetText) == "function" then
     local ok, text = pcall(label.GetText, label)
@@ -87,7 +88,7 @@ end
 -- The pooled mark: created once per recycled row, then only shown
 -- or hidden. The atlas is the Legacy Challenges check itself, so
 -- the two windows read as one system.
-local function markFor(button)
+local function markFor(button, anchor)
   if type(button) ~= "table" or type(button.CreateTexture) ~= "function" then
     return nil
   end
@@ -104,17 +105,17 @@ local function markFor(button)
   if type(mark.SetSize) == "function" then
     pcall(mark.SetSize, mark, 14, 14)
   end
-  if type(mark.SetPoint) == "function" and type(button.instanceName) == "table" then
-    pcall(mark.SetPoint, mark, "LEFT", button.instanceName, "RIGHT", 4, 0)
+  if type(mark.SetPoint) == "function" and type(anchor) == "table" then
+    pcall(mark.SetPoint, mark, "LEFT", anchor, "RIGHT", 4, 0)
   end
   button.vocSpelunkerMark = mark
   return mark
 end
 
 -- Paints one row from the completed set. Returns the row state, or
--- nil when the row cannot be read. Headers (negative ids), unmapped
--- dungeons, and a disabled module all keep Blizzard's row exactly.
-function Scan.markRow(button, dungeonID)
+-- nil when the row cannot be read. A nil or unmapped name, group
+-- headers, and a disabled module all keep Blizzard's row exactly.
+function Scan.markRow(button, name, anchor)
   if type(button) ~= "table" then
     return nil
   end
@@ -128,16 +129,12 @@ function Scan.markRow(button, dungeonID)
     hide()
     return "off"
   end
-  if type(dungeonID) == "number" and dungeonID < 0 then
-    hide()
-    return "unmapped"
-  end
-  local state = Logic.rowState(rowName(button, dungeonID), done)
+  local state = Logic.rowState(name, done)
   if state ~= "complete" then
     hide()
     return state
   end
-  mark = markFor(button)
+  mark = markFor(button, anchor)
   if mark == nil then
     return state
   end
@@ -147,49 +144,87 @@ function Scan.markRow(button, dungeonID)
   return state
 end
 
-local function onSetDungeon(button, dungeonID)
-  pcall(Scan.markRow, button, dungeonID)
+-- Listing rows: elementData.name is the activity shortName the
+-- row already shows, and NameButton.Name is its anchor.
+local function onInitActivity(button, elementData)
+  local name = type(elementData) == "table" and elementData.name or nil
+  local anchor = nil
+  if type(button) == "table" and type(button.NameButton) == "table" then
+    anchor = button.NameButton.Name
+  end
+  pcall(Scan.markRow, button, name, anchor)
 end
 
--- Hooks the shared row setter once (Blizzard_GroupFinder's
--- LFGDungeonListButton_SetDungeon paints both LFD lists through
--- it). The Scenario list calls the same setter, so rows outside
--- the dungeon finder keep their mark only if they name a mapped
--- dungeon, which no scenario does.
-function Scan.hookList()
-  if hooked then
+-- Group headers share the pooled row template, so a recycled
+-- frame can carry a stale mark onto one; hide only, never paint.
+local function onInitGroup(button)
+  pcall(Scan.markRow, button, nil, nil)
+end
+
+-- Queue rows: negative ids are headers and keep no mark.
+local function onSetDungeon(button, dungeonID)
+  if type(dungeonID) == "number" and dungeonID < 0 then
+    pcall(Scan.markRow, button, nil, nil)
+    return
+  end
+  local anchor = type(button) == "table" and button.instanceName or nil
+  pcall(Scan.markRow, button, queueRowName(button, dungeonID), anchor)
+end
+
+local function hookGlobal(name, fn)
+  if hooked[name] then
     return true
   end
-  if type(hooksecurefunc) ~= "function" then
-    return false
-  end
-  if type(_G.LFGDungeonListButton_SetDungeon) ~= "function" then
+  if type(_G[name]) ~= "function" then
     return false
   end
   -- The analyzer models only the table form of hooksecurefunc; the
   -- string form is the global-function hook, and the type check
   -- above is the real guard.
   ---@diagnostic disable-next-line: type-mismatch
-  if not pcall(hooksecurefunc, "LFGDungeonListButton_SetDungeon", onSetDungeon) then
+  if not pcall(hooksecurefunc, name, fn) then
     return false
   end
-  hooked = true
+  hooked[name] = true
   return true
 end
 
--- Repaints visible rows through Blizzard's own list update, so a
--- toggle flip or a fresh criteria read lands without a reopen.
-function Scan.refreshRows()
-  local update = _G.LFDQueueFrame_Update
-  if type(update) ~= "function" then
+-- Hooks both row painters once: the Vanilla listing view the
+-- player actually browses (Blizzard_GroupFinder_VanillaStyle)
+-- and the dungeon queue list that paints through
+-- LFGDungeonListButton_SetDungeon. Each hook only reads its
+-- arguments and shows or hides its own texture.
+function Scan.hookList()
+  if type(hooksecurefunc) ~= "function" then
     return false
   end
-  return pcall(update) == true
+  local any = false
+  any = hookGlobal("LFGListingActivityView_InitActivityButton", onInitActivity) or any
+  any = hookGlobal("LFGListingActivityView_InitActivityGroupButton", onInitGroup) or any
+  any = hookGlobal("LFGDungeonListButton_SetDungeon", onSetDungeon) or any
+  return any
+end
+
+-- Repaints visible rows through Blizzard's own list updates, so a
+-- toggle flip or a fresh criteria read lands without a reopen.
+function Scan.refreshRows()
+  local repainted = false
+  local listing = _G.LFGListingFrame
+  local view = type(listing) == "table" and listing.ActivityView or nil
+  local updateListing = _G.LFGListingActivityView_UpdateActivities
+  if type(view) == "table" and type(updateListing) == "function" then
+    repainted = pcall(updateListing, view) == true or repainted
+  end
+  local updateQueue = _G.LFDQueueFrame_Update
+  if type(updateQueue) == "function" then
+    repainted = pcall(updateQueue) == true or repainted
+  end
+  return repainted
 end
 
 local function onEvent(_, event, arg1)
   if event == "ADDON_LOADED" then
-    if arg1 == "Blizzard_GroupFinder" then
+    if arg1 == "Blizzard_GroupFinder" or arg1 == "Blizzard_GroupFinder_VanillaStyle" then
       Scan.hookList()
       Scan.refreshRows()
     end
@@ -218,11 +253,11 @@ function Scan.setEnabled(on)
   Scan.refreshRows()
 end
 
--- The slash report: over every mapped dungeon, how many remain.
+-- The slash report: over the criteria themselves, how many remain.
 function Scan.report()
   Scan.refreshCompletion()
-  local summary = Logic.summarize(Logic.mappedNames(), done)
-  ns.say(summary.remaining .. " of " .. summary.mapped .. " spelunker dungeons still incomplete")
+  local summary = Logic.criteriaSummary(done)
+  ns.say(summary.remaining .. " of " .. summary.total .. " spelunker criteria still incomplete")
   return summary
 end
 

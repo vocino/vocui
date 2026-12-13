@@ -5547,13 +5547,13 @@ do -- Data: every mapped pair, mismatches, and coverage invariants
     end
     check("criteriaFor round-trips " .. lfg, Logic.criteriaFor(lfg) == criteria)
   end
-  check("16 LFG rows map to Master criteria", mapped == 16)
+  check("23 list spellings map to Master criteria", mapped == 23)
   local criteriaCount = 0
   for name, seen in pairs(criteriaSeen) do
     criteriaCount = criteriaCount + 1
-    check("criteria credited once: " .. name, seen == 1)
+    check("criteria credited at least once: " .. name, seen >= 1)
   end
-  check("17 criteria covered exactly once", criteriaCount == 17 and #Data.CRITERIA == 17)
+  check("17 distinct criteria covered", criteriaCount == 17 and #Data.CRITERIA == 17)
   check("Zul'Farak spelling bridge", Logic.criteriaFor("Zul'Farak")[1] == "Zul'Farrak")
   check("Sunken Temple whole-name bridge", Logic.criteriaFor("Sunken Temple")[1] == "The Temple of Atal'Hakkar")
   check("Dire Maul hyphen bridges", Logic.criteriaFor("Dire Maul - East")[1] == "Dire Maul: East")
@@ -5571,12 +5571,16 @@ do -- Data: every mapped pair, mismatches, and coverage invariants
     check("unmapped stays unmapped: " .. name, Logic.criteriaFor(name) == nil and Data.MAP[name] == nil)
   end
   check(
-    "guide spellings never map",
-    Logic.criteriaFor("Stratholme (Main Gate)") == nil and Logic.criteriaFor("Stratholme (Service Gate)") == nil
+    "live listing spellings map wing for wing",
+    Logic.criteriaFor("Stratholme (Main Gate)")[1] == "Stratholme: Live"
+      and Logic.criteriaFor("Stratholme (Service Gate)")[1] == "Stratholme: Dead"
+      and Logic.criteriaFor("Dire Maul (East)")[1] == "Dire Maul: East"
+      and Logic.criteriaFor("Dire Maul (North)")[1] == "Dire Maul: North"
+      and Logic.criteriaFor("Dire Maul (West)")[1] == "Dire Maul: West"
   )
   check(
-    "criteria spellings as LFG input never map",
-    Logic.criteriaFor("Zul'Farrak") == nil and Logic.criteriaFor("Dire Maul: East") == nil
+    "alias spellings map, colon forms as list input never do",
+    Logic.criteriaFor("Zul'Farrak")[1] == "Zul'Farrak" and Logic.criteriaFor("Dire Maul: East") == nil
   )
   check(
     "junk names never map",
@@ -5626,6 +5630,17 @@ do -- Logic: completion, row state, summary, stale refresh
     summary.mapped == 2 and summary.complete == 1 and summary.remaining == 1 and summary.unmapped == 1
   )
   check("summary of junk is all zero", Logic.summarize(nil, nil).mapped == 0)
+  local crit = Logic.criteriaSummary(Logic.buildCompleted({ { name = "Uldaman", completed = true } }))
+  check(
+    "criteria summary counts distinct criteria once",
+    crit.total == 17 and crit.complete == 1 and crit.remaining == 16
+  )
+  local liveOnly = Logic.buildCompleted({ { name = "Stratholme: Live", completed = true } })
+  check(
+    "listing wings credit separately",
+    Logic.rowState("Stratholme (Main Gate)", liveOnly) == "complete"
+      and Logic.rowState("Stratholme (Service Gate)", liveOnly) == "incomplete"
+  )
   -- stale-state refresh: rebuilding from fresh rows drops old credit
   local before = Logic.buildCompleted({ { name = "Uldaman", completed = true } })
   local after = Logic.buildCompleted({ { name = "Uldaman", completed = false } })
@@ -5676,29 +5691,51 @@ do -- Scan: live criteria read, pooled mark, disabled means untouched
   local uldaman = fakeRow("Uldaman")
   check(
     "completed row earns its mark",
-    ns.spelunker.Scan.markRow(uldaman, 21) == "complete" and uldaman.vocSpelunkerMark.shown == true
+    ns.spelunker.Scan.markRow(uldaman, "Uldaman", uldaman.instanceName) == "complete"
+      and uldaman.vocSpelunkerMark.shown == true
   )
   local strat = fakeRow("Stratholme")
   check(
     "half-done Stratholme stays unmarked",
-    ns.spelunker.Scan.markRow(strat, 39) == "incomplete" and strat.vocSpelunkerMark == nil
+    ns.spelunker.Scan.markRow(strat, "Stratholme", strat.instanceName) == "incomplete" and strat.vocSpelunkerMark == nil
+  )
+  -- The listing window's own rows: Main Gate credits Live alone.
+  local mainGate = fakeRow("Stratholme (Main Gate)")
+  mainGate.NameButton = { Name = mainGate.instanceName }
+  check(
+    "listing Main Gate marks on Live alone",
+    ns.spelunker.Scan.markRow(mainGate, "Stratholme (Main Gate)", mainGate.NameButton.Name) == "complete"
+      and mainGate.vocSpelunkerMark.shown == true
+  )
+  local serviceGate = fakeRow("Stratholme (Service Gate)")
+  check(
+    "listing Service Gate waits for Dead",
+    ns.spelunker.Scan.markRow(serviceGate, "Stratholme (Service Gate)", serviceGate.instanceName) == "incomplete"
+      and serviceGate.vocSpelunkerMark == nil
   )
   local header = fakeRow("Dungeons")
   check(
     "header rows stay unmarked",
-    ns.spelunker.Scan.markRow(header, -1) == "unmapped" and header.vocSpelunkerMark == nil
+    ns.spelunker.Scan.markRow(header, nil, nil) == "unmapped" and header.vocSpelunkerMark == nil
   )
   -- Story 3: criteria flips, next repaint shows the mark, no reload
   live[4][2] = true
   ns.spelunker.Scan.refreshCompletion()
   check(
     "fresh completion marks without a reload",
-    ns.spelunker.Scan.markRow(strat, 39) == "complete" and strat.vocSpelunkerMark.shown == true
+    ns.spelunker.Scan.markRow(strat, "Stratholme", strat.instanceName) == "complete"
+      and strat.vocSpelunkerMark.shown == true
+  )
+  check(
+    "fresh Dead completion marks Service Gate too",
+    ns.spelunker.Scan.markRow(serviceGate, "Stratholme (Service Gate)", serviceGate.instanceName) == "complete"
+      and serviceGate.vocSpelunkerMark.shown == true
   )
   ns.spelunker.opts().enabled = false
   check(
     "disabled leaves the row untouched",
-    ns.spelunker.Scan.markRow(strat, 39) == "off" and strat.vocSpelunkerMark.shown == false
+    ns.spelunker.Scan.markRow(strat, "Stratholme", strat.instanceName) == "off"
+      and strat.vocSpelunkerMark.shown == false
   )
   ns.spelunker.opts().enabled = true
   local said = capturePrint(function()

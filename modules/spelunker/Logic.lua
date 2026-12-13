@@ -91,7 +91,21 @@ function Logic.summarize(lfgNames, done)
   return summary
 end
 
--- Every mapped LFG name, sorted, for the slash report's listed set.
+-- The slash report's count, over the criteria themselves so
+-- alias spellings of one dungeon can never double-count it.
+function Logic.criteriaSummary(done)
+  local summary = { total = #spelunker.Data.CRITERIA, complete = 0, remaining = 0 }
+  for _, name in ipairs(spelunker.Data.CRITERIA) do
+    if type(done) == "table" and done[name] == true then
+      summary.complete = summary.complete + 1
+    else
+      summary.remaining = summary.remaining + 1
+    end
+  end
+  return summary
+end
+
+-- Every mapped LFG name, sorted.
 function Logic.mappedNames()
   local names = {}
   for name in pairs(spelunker.Data.MAP) do
