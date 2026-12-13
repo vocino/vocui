@@ -9,6 +9,7 @@ VocUI is where my quality of life modules live: the small things I built to make
 - **Ammo**: buys the best arrows or bullets at each vendor for my quiver or pouch slots, Hunter only. A Fill Ammo button on the vendor window runs the same refill by hand. I kept forgetting to restock.
 - **Crafting**: marks profession recipes a vendor trip would unlock. Rows read [+N] with the shopping list on hover. Vendor stock is learned from merchant visits.
 - **Experience**: rolling XP per hour and time to level on a Blizzard-native bar, with rested and banked quest XP overlays, active bonus lines, and reputation tracking at max level.
+- **Spelunker**: completed Master Spelunker dungeons get the Legacy Challenges check beside their name in the Looking For Group list, so I can see what to queue for next without opening a second window. It reads the achievement live, so a dungeon I just finished is marked next time I open the list.
 
 Modules come and go as my play changes. This list is whatever is in there right now.
 

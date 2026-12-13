@@ -63,6 +63,7 @@ help instead of changing anything.
 | `/vui xp reset` | Restart the session |
 | `/vui xp goal 50` | Set a target level or rank (clear drops it) |
 | `/vui xp help` | List every xp subcommand |
+| `/vui spelunker` | How many Master Spelunker dungeons remain incomplete |
 
 Find each module's master toggle on its section page
 (Settings > AddOns > VocUI > Action Bars, > Gear, > Leveling):
@@ -75,6 +76,7 @@ Find each module's master toggle on its section page
 | Auto Ammo | Ammo | On |
 | XP Bar | Experience | On |
 | Fade UI out of combat | Conceal | On |
+| Spelunker dungeon marks | Spelunker | On |
 
 ## Modules
 
@@ -85,6 +87,7 @@ Find each module's master toggle on its section page
 | Consumables (`modules/consumables/`) | Six character-specific macros that always use the best available item or spell in your bags: AutoPotion, AutoManaPotion, AutoFood, AutoDrink, AutoBandage, AutoScroll. You press the key; the module keeps the macro text. AutoFood prefers Well Fed food; AutoScroll prefers Stamina. |
 | Crafting (`modules/crafting/`) | Marks profession recipes a vendor trip would unlock: rows read [+N] with the shopping list on hover. Vendor stock is learned from merchant visits. |
 | Experience (`modules/xp/`) | Rolling XP per hour and time to level on a Blizzard-native bar, with rested and banked quest XP overlays, active bonus lines, and reputation tracking at max level. Click the bar to pin the readout open in a movable native-tooltip panel (x closes it), updating live. |
+| Spelunker (`modules/spelunker/`) | Completed Master Spelunker dungeons carry the Legacy Challenges check beside their name in the Looking For Group list, read live from the achievement so a fresh finish marks on the next open. One `Stratholme` row waits for both wings. `/vui spelunker` reports how many remain |
 | Conceal (`modules/conceal/`) | Fades pieces of default UI out of combat with no target: player, pet, and target frames, buff and debuff lists, swing timers, cooldown viewers, action bars 1-8 (numbered as in Edit Mode), pet and stance bars, micro menu, bags, experience bar, minimap, objective tracker, and the social button. Each element has its own checkbox and hide-in-combat choice under the master toggle on the Conceal page, plus faded opacity, fade times, and an action target mode. Combat, a target, or hovering brings an element back; Edit Mode is never touched. |
 
 Each new module lands with its row in this table.

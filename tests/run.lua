@@ -5503,5 +5503,211 @@ do -- conceal settings page builds its rows on a Conceal page
   ns.db = nil
 end
 
+-- Spelunker module: Master Spelunker marks in the LFG list
+local SPELUNKER = {
+  "modules/spelunker/Spelunker.lua",
+  "modules/spelunker/Data.lua",
+  "modules/spelunker/Logic.lua",
+  "modules/spelunker/Scan.lua",
+}
+local function loadSpelunker()
+  local ns = loadCore()
+  for _, file in ipairs(SPELUNKER) do
+    assert(loadfile(file))("VocUI", ns)
+  end
+  return ns
+end
+
+do -- descriptor: registered, sectioned, default on, one toggle only
+  local ns = loadSpelunker()
+  local found = nil
+  for _, mod in ipairs(ns.modules.GetAll()) do
+    if mod.name == "spelunker" then
+      found = mod
+    end
+  end
+  check("spelunker registers its descriptor", found ~= nil and found.title == "Spelunker")
+  check("spelunker lives on a Group Finder page", found ~= nil and found.section == "Group Finder")
+  check("spelunker toggle reads Spelunker dungeon marks", found ~= nil and found.toggle == "Spelunker dungeon marks")
+  check("spelunker defaults on", found ~= nil and found.default == true)
+  check("spelunker defaults are the toggle alone", ns.spelunker.defaults.enabled == true)
+  ns.db = {}
+  check("spelunker state nests under modules", ns.spelunker.opts() == ns.db.modules.spelunker)
+  ns.db = nil
+end
+
+do -- Data: every mapped pair, mismatches, and coverage invariants
+  local ns = loadSpelunker()
+  local Data, Logic = ns.spelunker.Data, ns.spelunker.Logic
+  local mapped, criteriaSeen = 0, {}
+  for lfg, criteria in pairs(Data.MAP) do
+    mapped = mapped + 1
+    for _, name in ipairs(criteria) do
+      criteriaSeen[name] = (criteriaSeen[name] or 0) + 1
+    end
+    check("criteriaFor round-trips " .. lfg, Logic.criteriaFor(lfg) == criteria)
+  end
+  check("16 LFG rows map to Master criteria", mapped == 16)
+  local criteriaCount = 0
+  for name, seen in pairs(criteriaSeen) do
+    criteriaCount = criteriaCount + 1
+    check("criteria credited once: " .. name, seen == 1)
+  end
+  check("17 criteria covered exactly once", criteriaCount == 17 and #Data.CRITERIA == 17)
+  check("Zul'Farak spelling bridge", Logic.criteriaFor("Zul'Farak")[1] == "Zul'Farrak")
+  check("Sunken Temple whole-name bridge", Logic.criteriaFor("Sunken Temple")[1] == "The Temple of Atal'Hakkar")
+  check("Dire Maul hyphen bridges", Logic.criteriaFor("Dire Maul - East")[1] == "Dire Maul: East")
+  check(
+    "Dire Maul north and west bridges",
+    Logic.criteriaFor("Dire Maul - North")[1] == "Dire Maul: North"
+      and Logic.criteriaFor("Dire Maul - West")[1] == "Dire Maul: West"
+  )
+  local strat = Logic.criteriaFor("Stratholme")
+  check(
+    "Stratholme covers both wings",
+    strat ~= nil and strat[1] == "Stratholme: Live" and strat[2] == "Stratholme: Dead"
+  )
+  for name in pairs(Data.UNMAPPED) do
+    check("unmapped stays unmapped: " .. name, Logic.criteriaFor(name) == nil and Data.MAP[name] == nil)
+  end
+  check(
+    "guide spellings never map",
+    Logic.criteriaFor("Stratholme (Main Gate)") == nil and Logic.criteriaFor("Stratholme (Service Gate)") == nil
+  )
+  check(
+    "criteria spellings as LFG input never map",
+    Logic.criteriaFor("Zul'Farrak") == nil and Logic.criteriaFor("Dire Maul: East") == nil
+  )
+  check(
+    "junk names never map",
+    Logic.criteriaFor(nil) == nil
+      and Logic.criteriaFor("") == nil
+      and Logic.criteriaFor("uldaman") == nil
+      and Logic.criteriaFor(" Uldaman ") == nil
+  )
+end
+
+do -- Logic: completion, row state, summary, stale refresh
+  local ns = loadSpelunker()
+  local Logic = ns.spelunker.Logic
+  local none = Logic.buildCompleted({})
+  check(
+    "none complete: nothing earns a mark",
+    Logic.rowState("Uldaman", none) == "incomplete" and not Logic.isComplete("Uldaman", none)
+  )
+  local rows = {}
+  for _, name in ipairs(ns.spelunker.Data.CRITERIA) do
+    rows[#rows + 1] = { name = name, completed = true }
+  end
+  local all = Logic.buildCompleted(rows)
+  local everyMapped = true
+  for _, name in ipairs(Logic.mappedNames()) do
+    everyMapped = everyMapped and Logic.isComplete(name, all)
+  end
+  check("all complete: every mapped dungeon earns a mark", everyMapped)
+  local halfStrat = Logic.buildCompleted({ { name = "Stratholme: Live", completed = true } })
+  check("Stratholme waits for both wings", Logic.rowState("Stratholme", halfStrat) == "incomplete")
+  halfStrat["Stratholme: Dead"] = true
+  check("Stratholme completes with both wings", Logic.rowState("Stratholme", halfStrat) == "complete")
+  check(
+    "unmapped reads unmapped at any state",
+    Logic.rowState("Molten Core", all) == "unmapped" and Logic.rowState(nil, all) == "unmapped"
+  )
+  check(
+    "junk criteria rows credit nothing",
+    Logic.buildCompleted({ { name = "Uldaman" }, { completed = true }, "x" }).Uldaman == nil
+  )
+  local summary = Logic.summarize(
+    { "Uldaman", "Scholomance", "Molten Core" },
+    Logic.buildCompleted({ { name = "Uldaman", completed = true } })
+  )
+  check(
+    "summary counts mapped, complete, remaining, unmapped",
+    summary.mapped == 2 and summary.complete == 1 and summary.remaining == 1 and summary.unmapped == 1
+  )
+  check("summary of junk is all zero", Logic.summarize(nil, nil).mapped == 0)
+  -- stale-state refresh: rebuilding from fresh rows drops old credit
+  local before = Logic.buildCompleted({ { name = "Uldaman", completed = true } })
+  local after = Logic.buildCompleted({ { name = "Uldaman", completed = false } })
+  check(
+    "a fresh read replaces stale credit",
+    Logic.rowState("Uldaman", before) == "complete" and Logic.rowState("Uldaman", after) == "incomplete"
+  )
+end
+
+do -- Scan: live criteria read, pooled mark, disabled means untouched
+  local ns = loadSpelunker()
+  ns.db = {}
+  local live = {
+    { "Razorfen Downs", false },
+    { "Uldaman", true },
+    { "Stratholme: Live", true },
+    { "Stratholme: Dead", false },
+  }
+  _G.GetAchievementNumCriteria = function()
+    return #live
+  end
+  _G.GetAchievementCriteriaInfo = function(_, i)
+    return live[i][1], 0, live[i][2]
+  end
+  local doneSet = ns.spelunker.Scan.refreshCompletion()
+  check("scan reads criteria live", doneSet.Uldaman == true and doneSet["Razorfen Downs"] == nil)
+  local function fakeRow(text)
+    local row = { instanceName = {
+      GetText = function()
+        return text
+      end,
+    } }
+    function row.CreateTexture()
+      local mark = { shown = false }
+      function mark.SetAtlas() end
+      function mark.SetSize() end
+      function mark.SetPoint() end
+      function mark.Show()
+        mark.shown = true
+      end
+      function mark.Hide()
+        mark.shown = false
+      end
+      return mark
+    end
+    return row
+  end
+  local uldaman = fakeRow("Uldaman")
+  check(
+    "completed row earns its mark",
+    ns.spelunker.Scan.markRow(uldaman, 21) == "complete" and uldaman.vocSpelunkerMark.shown == true
+  )
+  local strat = fakeRow("Stratholme")
+  check(
+    "half-done Stratholme stays unmarked",
+    ns.spelunker.Scan.markRow(strat, 39) == "incomplete" and strat.vocSpelunkerMark == nil
+  )
+  local header = fakeRow("Dungeons")
+  check(
+    "header rows stay unmarked",
+    ns.spelunker.Scan.markRow(header, -1) == "unmapped" and header.vocSpelunkerMark == nil
+  )
+  -- Story 3: criteria flips, next repaint shows the mark, no reload
+  live[4][2] = true
+  ns.spelunker.Scan.refreshCompletion()
+  check(
+    "fresh completion marks without a reload",
+    ns.spelunker.Scan.markRow(strat, 39) == "complete" and strat.vocSpelunkerMark.shown == true
+  )
+  ns.spelunker.opts().enabled = false
+  check(
+    "disabled leaves the row untouched",
+    ns.spelunker.Scan.markRow(strat, 39) == "off" and strat.vocSpelunkerMark.shown == false
+  )
+  ns.spelunker.opts().enabled = true
+  local said = capturePrint(function()
+    ns.spelunker.Slash("")
+  end)
+  check("slash reports what remains", said[1] ~= nil and said[1]:find("still incomplete", 1, true) ~= nil)
+  _G.GetAchievementNumCriteria, _G.GetAchievementCriteriaInfo = nil, nil
+  ns.db = nil
+end
+
 print(string.format("%d passed, %d failed", pass, fail))
 os.exit(fail > 0 and 1 or 0)
